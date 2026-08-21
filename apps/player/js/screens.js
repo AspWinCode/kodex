@@ -947,9 +947,11 @@ function renderCaseMap(root, c) {
 function openDocOverlay(c, matId, onClose) {
   const m = c.materials.find(x => x.id === matId);
   const cs = caseState(c.id);
-  const body = m.body.map(b => typeof b === 'string'
-    ? `<p>${esc(b)}</p>`
-    : `<div class="code-sample">${esc(b.code)}</div>`).join('');
+  const body = m.body.map(b => {
+    if (typeof b === 'string') return `<p>${esc(b)}</p>`;
+    if (b.image) return `<img src="${esc(b.image)}" alt="${esc(b.alt || '')}" style="max-width:100%;border-radius:8px;display:block;margin:8px 0">`;
+    return `<div class="code-sample">${esc(b.code)}</div>`;
+  }).join('');
 
   const ov = el(`<div class="doc-overlay">
     <div class="doc-paper">

@@ -9,4 +9,4 @@
  * ------------------------------------------------------------------- */
 'use strict';
 
-window.__CONTENT_READY__ = applyStudioOverrides(CASES);
+window.__CONTENT_READY__ = applyStudioOverrides(CASES).then(applyModuleTheory);

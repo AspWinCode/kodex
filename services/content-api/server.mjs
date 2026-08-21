@@ -34,6 +34,7 @@ const DATA_DIR = fileURLToPath(new URL('./data', import.meta.url));
 const CONTENT_FILE = path.join(DATA_DIR, 'studio-content.json');
 const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const LMS_PROGRESS_FILE = path.join(DATA_DIR, 'lms-progress.json');
+const MODULE_THEORY_FILE = path.join(DATA_DIR, 'module-theory.json');
 const SEED_FILE = path.join(ROOT, 'packages/game-data/data.js');
 const PORT = Number(process.env.PORT) || 4173;
 
@@ -112,6 +113,26 @@ async function writeLmsProgressStore(store) {
   await writeFile(LMS_PROGRESS_FILE, JSON.stringify(store, null, 2));
 }
 
+/* ---------- теория по модулям (docs/17, методист пишет в learning-portal) ---------- *
+ * Ключ — номер модуля (1..9, то же поле module, что и у CASES в data.js).
+ * Player подмешивает это в materials каждого дела своего модуля — см.
+ * packages/game-data/merge.js: applyModuleTheory. */
+
+async function readModuleTheoryStore() {
+  try {
+    const raw = await readFile(MODULE_THEORY_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+async function writeModuleTheoryStore(store) {
+  await mkdir(DATA_DIR, { recursive: true });
+  await writeFile(MODULE_THEORY_FILE, JSON.stringify(store, null, 2));
+}
+
 /* ---------- сводка прогресса → learning-portal (docs/17, раздел 3) ---------- *
  * Обратный канал: их программисты реализовали приёмный эндпоинт
  * POST /api/v1/student-portal/progress-sync (проверено вручную на проде —
@@ -156,6 +177,53 @@ function buildLmsProgressSummary(state, gameData) {
     rank_name: rankNameForReputation((state && state.agent && state.agent.reputation) || 0, RANKS),
     badges_count: badgeIds.length,
     last_badge_name: lastBadge ? lastBadge.name : null,
+  };
+}
+
+function verifyLpSignature(externalRef, signature, secret) {
+  if (!signature || typeof signature !== 'string') return false;
+  const expected = crypto.createHmac('sha256', secret).update(externalRef).digest('hex');
+  const a = Buffer.from(signature, 'hex');
+  const b = Buffer.from(expected, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// Полная (не сводная, в отличие от buildLmsProgressSummary выше) детализация
+// по каждому делу — для просмотра решений методистом/тренером в learning-portal.
+function buildLmsProgressDetail(state, gameData) {
+  const { CASES } = gameData;
+  const casesById = new Map(CASES.map(c => [c.id, c]));
+  const stateCases = (state && state.cases) || {};
+  const cases = Object.keys(stateCases).map(id => {
+    const cs = stateCases[id] || {};
+    const meta = casesById.get(id);
+    return {
+      id,
+      title: meta ? meta.title : id,
+      num: meta ? meta.num : null,
+      status: cs.status || null,
+      stage: cs.stage || null,
+      code: cs.code || null,
+      attempts: cs.attempts ?? null,
+      tries: cs.tries ?? 0,
+      fail_streak: cs.failStreak ?? 0,
+      hints_used: cs.hintsUsed || [],
+      studied: cs.studied || [],
+      solved_at: cs.solvedAt || null,
+      claimed: !!cs.claimed,
+    };
+  }).sort((a, b) => (a.num || a.id).localeCompare(b.num || b.id, undefined, { numeric: true }));
+
+  const agent = (state && state.agent) || {};
+  return {
+    agent: {
+      reputation: agent.reputation ?? 0,
+      credits: agent.credits ?? 0,
+      badges: agent.badges || [],
+      streak: agent.streak ?? 0,
+    },
+    cases,
   };
 }
 
@@ -335,6 +403,64 @@ async function handleApi(req, res, pathname, query) {
     res.writeHead(302, { Location: `/apps/player/index.html#sso_ref=${ref}&sso_name=${name}` });
     res.end();
     return true;
+  }
+
+  // GET /api/internal/lms-progress/:externalRef — служебное чтение досье ученика
+  // для learning-portal (просмотр решений методистом/тренером, docs/17-lms-integration.md).
+  // В отличие от публичного /api/lms-progress/ ниже, требует HMAC-подпись тем же
+  // SSO_KODEX_SHARED_SECRET, что и progress-sync (см. pushLmsProgressSummary) —
+  // это внутренний server-to-server канал, не для браузера Player.
+  if (pathname.startsWith('/api/internal/lms-progress/')) {
+    const externalRef = decodeURIComponent(pathname.slice('/api/internal/lms-progress/'.length));
+    if (!externalRef) { sendJson(res, 400, { error: 'не указан external_ref' }); return true; }
+    if (req.method !== 'GET') { sendJson(res, 405, { error: 'метод не поддерживается' }); return true; }
+
+    const secret = process.env.SSO_KODEX_SHARED_SECRET;
+    const signature = req.headers['x-lp-signature'] || '';
+    if (!secret || !verifyLpSignature(externalRef, signature, secret)) {
+      sendJson(res, 401, { error: 'неверная или отсутствующая подпись' });
+      return true;
+    }
+
+    const store = await readLmsProgressStore();
+    const state = store[externalRef];
+    if (!state) { sendJson(res, 404, { error: 'прогресс ещё не сохранялся' }); return true; }
+
+    const gameData = await loadGameData();
+    sendJson(res, 200, { external_ref: externalRef, ...buildLmsProgressDetail(state, gameData) });
+    return true;
+  }
+
+  // GET /api/module-theory — весь стор теории по модулям (для Player/Studio).
+  // PUT /api/module-theory/:module — сохраняет теорию одного модуля (1..9);
+  // вызывается server-to-server из learning-portal при сохранении методистом.
+  // Тот же уровень доверия, что и PUT /api/content/:slug ниже — без отдельной
+  // аутентификации (см. честную оговорку про X-Studio-Author там же).
+  if (pathname === '/api/module-theory' && req.method === 'GET') {
+    sendJson(res, 200, await readModuleTheoryStore());
+    return true;
+  }
+  if (pathname.startsWith('/api/module-theory/')) {
+    const moduleStr = pathname.slice('/api/module-theory/'.length);
+    const module = Number(moduleStr);
+    if (!Number.isInteger(module) || module < 1 || module > 9) {
+      sendJson(res, 400, { error: 'номер модуля должен быть от 1 до 9' });
+      return true;
+    }
+    if (req.method === 'PUT') {
+      let payload;
+      try { payload = await readJsonBody(req); } catch (e) { sendJson(res, 400, { error: 'некорректный JSON' }); return true; }
+      const store = await readModuleTheoryStore();
+      store[String(module)] = {
+        title: (payload && payload.title) || '',
+        content_md: (payload && payload.content_md) || '',
+        author: (payload && payload.author) || 'Методист',
+        updatedAt: new Date().toISOString(),
+      };
+      await writeModuleTheoryStore(store);
+      sendJson(res, 200, { ok: true, module, theory: store[String(module)] });
+      return true;
+    }
   }
 
   // GET/PUT /api/lms-progress/:externalRef — серверное досье ученика, вошедшего
