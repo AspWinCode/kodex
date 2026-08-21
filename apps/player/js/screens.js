@@ -393,11 +393,10 @@ function caseCardHTML(c) {
 }
 
 /* ================= CASE INTRO — кинематографическое вступление ================= */
-function renderCaseIntro(root, caseId, agentName, onComplete) {
-  const name = (agentName || 'АГЕНТ').toUpperCase();
-
-  // Контентные данные — для каждого дела свои диалоги
-  const INTRO_DATA = {
+/* Контентные данные — для каждого дела свои диалоги. Авторизовано только для
+ * первых 3 дел (case-001..003) — остальные 51+ дел открываются сразу в брифинг,
+ * без кинематографической заставки (см. CASE_INTRO_DATA[id] guard в caseModal). */
+const CASE_INTRO_DATA = {
     'case-001': {
       caseNum: 'ДЕЛО №001',
       caseTitle: 'ПЕРЕХВАЧЕННЫЙ ШИФР',
@@ -440,7 +439,11 @@ function renderCaseIntro(root, caseId, agentName, onComplete) {
     },
   };
 
-  const d = INTRO_DATA[caseId] || INTRO_DATA['case-001'];
+function renderCaseIntro(root, caseId, agentName, onComplete) {
+  const name = (agentName || 'АГЕНТ').toUpperCase();
+  const d = CASE_INTRO_DATA[caseId];
+  const caseMeta = (typeof CASES !== 'undefined' ? CASES : []).find(c => c.id === caseId);
+  if (caseMeta) { d.caseNum = caseMeta.num; d.caseTitle = caseMeta.title.toUpperCase(); }
 
   // Audio
   let audioCtx = null, masterGain = null;
@@ -816,8 +819,8 @@ function openCaseModal(id) {
     m.close();
     if (x.dataset.x === 'take') {
       takeCase(id);
-      if (!(S.introSeen || []).includes(id)) {
-        // Показываем кинематографический онбординг дела
+      if (!(S.introSeen || []).includes(id) && CASE_INTRO_DATA[id]) {
+        // Показываем кинематографический онбординг дела (авторизован пока только для 3 дел)
         document.getElementById('overlay-root').innerHTML = '';
         const APP = document.getElementById('app');
         APP.innerHTML = '';

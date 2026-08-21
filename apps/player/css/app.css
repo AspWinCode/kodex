@@ -753,6 +753,8 @@ a:hover { text-decoration: underline; }
 .ci-desk::before { content:''; position:absolute; inset:0; background-image: repeating-linear-gradient(90deg,transparent 0px,transparent 3px,rgba(255,255,255,.006) 3px,rgba(255,255,255,.006) 4px),repeating-linear-gradient(0deg,transparent 0px,transparent 22px,rgba(255,255,255,.004) 22px,rgba(255,255,255,.004) 23px); pointer-events:none; }
 @keyframes ciFadeIn { from{opacity:0} to{opacity:1} }
 
+#ci-stage-content { position: absolute; inset: 0; }
+
 /* SCATTERED DOCUMENTS */
 .ci-docs { position: absolute; inset: 0; pointer-events: none; }
 .ci-doc { position: absolute; background: linear-gradient(145deg,#f4efe6 0%,#ece7da 100%); border-radius: 2px; box-shadow: 0 6px 24px rgba(0,0,0,.65),0 2px 6px rgba(0,0,0,.4),inset 0 0 20px rgba(0,0,0,.06); padding: 11px 13px; opacity: 0; transform: scale(.88) translateY(12px); transition: opacity .6s ease, transform .7s cubic-bezier(.2,.8,.3,1); }
