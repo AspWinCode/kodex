@@ -34,7 +34,6 @@ const DATA_DIR = fileURLToPath(new URL('./data', import.meta.url));
 const CONTENT_FILE = path.join(DATA_DIR, 'studio-content.json');
 const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const LMS_PROGRESS_FILE = path.join(DATA_DIR, 'lms-progress.json');
-const MODULE_THEORY_FILE = path.join(DATA_DIR, 'module-theory.json');
 const SEED_FILE = path.join(ROOT, 'packages/game-data/data.js');
 const PORT = Number(process.env.PORT) || 4173;
 
@@ -111,26 +110,6 @@ async function readLmsProgressStore() {
 async function writeLmsProgressStore(store) {
   await mkdir(DATA_DIR, { recursive: true });
   await writeFile(LMS_PROGRESS_FILE, JSON.stringify(store, null, 2));
-}
-
-/* ---------- теория по модулям (docs/17, методист пишет в learning-portal) ---------- *
- * Ключ — номер модуля (1..9, то же поле module, что и у CASES в data.js).
- * Player подмешивает это в materials каждого дела своего модуля — см.
- * packages/game-data/merge.js: applyModuleTheory. */
-
-async function readModuleTheoryStore() {
-  try {
-    const raw = await readFile(MODULE_THEORY_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    return (parsed && typeof parsed === 'object') ? parsed : {};
-  } catch (e) {
-    return {};
-  }
-}
-
-async function writeModuleTheoryStore(store) {
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(MODULE_THEORY_FILE, JSON.stringify(store, null, 2));
 }
 
 /* ---------- сводка прогресса → learning-portal (docs/17, раздел 3) ---------- *
@@ -429,38 +408,6 @@ async function handleApi(req, res, pathname, query) {
     const gameData = await loadGameData();
     sendJson(res, 200, { external_ref: externalRef, ...buildLmsProgressDetail(state, gameData) });
     return true;
-  }
-
-  // GET /api/module-theory — весь стор теории по модулям (для Player/Studio).
-  // PUT /api/module-theory/:module — сохраняет теорию одного модуля (1..9);
-  // вызывается server-to-server из learning-portal при сохранении методистом.
-  // Тот же уровень доверия, что и PUT /api/content/:slug ниже — без отдельной
-  // аутентификации (см. честную оговорку про X-Studio-Author там же).
-  if (pathname === '/api/module-theory' && req.method === 'GET') {
-    sendJson(res, 200, await readModuleTheoryStore());
-    return true;
-  }
-  if (pathname.startsWith('/api/module-theory/')) {
-    const moduleStr = pathname.slice('/api/module-theory/'.length);
-    const module = Number(moduleStr);
-    if (!Number.isInteger(module) || module < 1 || module > 9) {
-      sendJson(res, 400, { error: 'номер модуля должен быть от 1 до 9' });
-      return true;
-    }
-    if (req.method === 'PUT') {
-      let payload;
-      try { payload = await readJsonBody(req); } catch (e) { sendJson(res, 400, { error: 'некорректный JSON' }); return true; }
-      const store = await readModuleTheoryStore();
-      store[String(module)] = {
-        title: (payload && payload.title) || '',
-        content_md: (payload && payload.content_md) || '',
-        author: (payload && payload.author) || 'Методист',
-        updatedAt: new Date().toISOString(),
-      };
-      await writeModuleTheoryStore(store);
-      sendJson(res, 200, { ok: true, module, theory: store[String(module)] });
-      return true;
-    }
   }
 
   // GET/PUT /api/lms-progress/:externalRef — серверное досье ученика, вошедшего
