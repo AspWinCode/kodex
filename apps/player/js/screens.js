@@ -393,9 +393,20 @@ function caseCardHTML(c) {
 }
 
 /* ================= CASE INTRO — кинематографическое вступление ================= */
-/* Контентные данные — для каждого дела свои диалоги. Авторизовано только для
- * первых 3 дел (case-001..003) — остальные 51+ дел открываются сразу в брифинг,
- * без кинематографической заставки (см. CASE_INTRO_DATA[id] guard в caseModal). */
+/* Постоянный состав кураторов (ссылается на case.curator в data.js) — единая
+ * палитра цветов персонажа переиспользуется и в вручную написанных сценах
+ * ниже, и в generateIntroData() для всех остальных дел. */
+const CI_CHARACTERS = {
+  viktor: { name: 'ВИКТОР КОДЭКС', role: 'директор агентства', color: '#00ffab', colorA: 'rgba(0,255,171,.1)', colorB: 'rgba(0,255,171,.4)', colorC: 'rgba(0,255,171,.07)' },
+  anna: { name: 'АННА ЛОГ', role: 'старший аналитик данных', color: '#35c7ff', colorA: 'rgba(53,199,255,.1)', colorB: 'rgba(53,199,255,.4)', colorC: 'rgba(53,199,255,.07)' },
+  rita: { name: 'РИТА ДЕПЛОЙ', role: 'специалист по безопасности', color: '#00ffab', colorA: 'rgba(0,255,171,.1)', colorB: 'rgba(0,255,171,.4)', colorC: 'rgba(0,255,171,.07)' },
+};
+
+/* Вручную поставленные сцены — только для первых 3 дел (авторская режиссура:
+ * конкретные фото, донесения, CCTV-обрывки). Для всех остальных дел сцена
+ * собирается автоматически в generateIntroData() из настоящих данных этого
+ * дела (briefing/goal/evidence/suspects) — так что у каждого дела свой,
+ * а не скопированный с дела-001 пролог. */
 const CASE_INTRO_DATA = {
     'case-001': {
       caseNum: 'ДЕЛО №001',
@@ -439,10 +450,63 @@ const CASE_INTRO_DATA = {
     },
   };
 
+/* Автосборка сцены из реальных данных дела (briefing/goal/evidence/suspects) —
+ * используется для всех дел, кроме тех трёх, что поставлены вручную выше.
+ * lines1 — это настоящий briefing дела (тот же текст, что и на экране
+ * брифинга), поэтому у каждого дела свой, содержательный пролог, а не
+ * шаблонная заглушка. */
+function generateIntroData(c) {
+  const char1Key = CI_CHARACTERS[c.curator] ? c.curator : 'viktor';
+  const char2Key = char1Key === 'anna' ? 'rita' : 'anna';
+  const evidenceNames = (c.evidence || []).map(e => e.name);
+
+  return {
+    caseNum: c.num,
+    caseTitle: c.title.toUpperCase(),
+    char1: CI_CHARACTERS[char1Key],
+    char2: CI_CHARACTERS[char2Key],
+    lines1: (c.briefing || []).map(b => b.text),
+    lines2: [
+      'Материалы уже на верстаке.',
+      c.goal || '',
+      evidenceNames.length ? `Подтверди улики («${evidenceNames[0]}»${evidenceNames.length > 1 ? ' и далее' : ''}) — и дело будет закрыто.` : 'Подтверди решение — и дело будет закрыто.',
+      'Жду сигнала, агент.',
+      '',
+    ],
+    ctaText: 'Открыть материалы дела',
+    docs: {
+      photo: { label: `${c.num} · МАТЕРИАЛЫ`, tag: 'В РАБОТЕ' },
+      report: [
+        `Куратор: <b>${esc(CI_CHARACTERS[char1Key].name)}</b>`,
+        `Фигуранты: <b>${esc(c.suspects || '—')}</b>`,
+        `Награда: <b>${c.rewardCredits} кр</b>`,
+        'Статус: <span class="ci-red">НЕ РАССЛЕДОВАНО</span>',
+      ],
+      reportTitle: 'ДОСЬЕ ДЕЛА',
+      logTitle: 'СВОДКА УЛИК',
+      log: evidenceNames.length
+        ? evidenceNames.slice(0, 5).map(n => `<span class="ci-red">${esc(n)} — не подтверждено</span>`)
+        : ['<span class="ci-red">улики не заведены</span>'],
+      mapNote: `▲ Улик к проверке: ${evidenceNames.length}`,
+      receipt: evidenceNames.length
+        ? evidenceNames.map(n => [esc(n), '<span class="ci-red">???</span>'])
+        : [['—', '<span class="ci-red">???</span>']],
+      receiptTitle: 'УЛИКИ ДЕЛА',
+    },
+    cctvLines: [
+      `${c.num} · АРХИВ`,
+      '● REC',
+      'ДАННЫЕ НЕ ОБРАБОТАНЫ',
+      (c.goal || '').length > 42 ? c.goal.slice(0, 42) + '…' : (c.goal || ''),
+      'ОЖИДАНИЕ АГЕНТА...',
+    ],
+  };
+}
+
 function renderCaseIntro(root, caseId, agentName, onComplete) {
   const name = (agentName || 'АГЕНТ').toUpperCase();
-  const d = CASE_INTRO_DATA[caseId];
   const caseMeta = (typeof CASES !== 'undefined' ? CASES : []).find(c => c.id === caseId);
+  const d = CASE_INTRO_DATA[caseId] || generateIntroData(caseMeta);
   if (caseMeta) { d.caseNum = caseMeta.num; d.caseTitle = caseMeta.title.toUpperCase(); }
 
   // Audio
@@ -819,8 +883,9 @@ function openCaseModal(id) {
     m.close();
     if (x.dataset.x === 'take') {
       takeCase(id);
-      if (!(S.introSeen || []).includes(id) && CASE_INTRO_DATA[id]) {
-        // Показываем кинематографический онбординг дела (авторизован пока только для 3 дел)
+      if (!(S.introSeen || []).includes(id)) {
+        // Показываем кинематографический онбординг дела (авторская сцена для
+        // первых 3 дел, для остальных — автосборка из данных дела, см. generateIntroData)
         document.getElementById('overlay-root').innerHTML = '';
         const APP = document.getElementById('app');
         APP.innerHTML = '';
