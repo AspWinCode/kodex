@@ -126,6 +126,8 @@ try {
     } else if (!c.versions.some(v => v.correct)) {
       console.error(`${prefix} среди версий нет ни одной верной`); errors++;
     }
+    const m = Number(c.module);
+    if (!Number.isInteger(m) || m < 1 || m > 9) { console.error(`${prefix} не указан модуль (module) — целое 1–9`); errors++; }
   }
   console.log(errors === 0 ? '  ok    все играбельные дела соответствуют схеме' : '');
 } catch (e) {

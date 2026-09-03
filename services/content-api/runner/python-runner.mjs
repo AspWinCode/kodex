@@ -21,13 +21,24 @@ const HARNESS_PATH = fileURLToPath(new URL('../../python-runner/harness.py', imp
 const DOCKER_IMAGE = process.env.PYTHON_RUNNER_IMAGE || 'codex-python-runner';
 const TIMEOUT_MS = 10000;
 
+/* Инфраструктурный сбой раннера (Docker не установлен, таймаут, битый ответ) —
+ * это НЕ ошибка в коде ученика. Возвращаем его отдельным полем `runnerError`,
+ * а подробности пишем только в лог сервера: `compileError` зарезервирован под
+ * настоящие синтаксические ошибки решения (их отдаёт harness.py). Player по
+ * `runnerError` показывает нейтральное «сервер проверки недоступен», не
+ * сваливая техническую строку на ученика (см. apps/player/js/screens.js). */
+function infraFail(detail) {
+  console.error('[python-runner] инфраструктурный сбой:', detail);
+  return { runnerError: 'Сервер проверки временно недоступен. Попробуйте ещё раз через минуту.' };
+}
+
 function runProcess(command, args, input) {
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) {
-      resolve({ compileError: `Не удалось запустить раннер (${command}): ${e.message}` });
+      resolve(infraFail(`не удалось запустить раннер (${command}): ${e.message}`));
       return;
     }
 
@@ -44,26 +55,26 @@ function runProcess(command, args, input) {
 
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      finish({ compileError: 'Превышено время выполнения (раннер не ответил вовремя)' });
+      finish(infraFail('превышено время выполнения — раннер не ответил вовремя'));
     }, TIMEOUT_MS);
 
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
 
     child.on('error', (e) => {
-      finish({ compileError: `Раннер недоступен: ${e.message}` });
+      finish(infraFail(`раннер недоступен: ${e.message}`));
     });
 
     child.on('close', (code) => {
       if (!stdout.trim()) {
-        finish({ compileError: `Раннер завершился без ответа (код ${code}): ${stderr.slice(0, 300) || 'нет вывода'}` });
+        finish(infraFail(`раннер завершился без ответа (код ${code}): ${stderr.slice(0, 300) || 'нет вывода'}`));
         return;
       }
       try {
         const lastLine = stdout.trim().split('\n').pop();
         finish(JSON.parse(lastLine));
       } catch (e) {
-        finish({ compileError: `Не удалось разобрать ответ раннера: ${e.message}` });
+        finish(infraFail(`не удалось разобрать ответ раннера: ${e.message}; вывод: ${stdout.slice(0, 200)}`));
       }
     });
 

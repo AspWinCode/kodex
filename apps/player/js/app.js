@@ -205,6 +205,9 @@ function route() {
       break;
     }
   }
+
+  // первый онбординг рабочего процесса (js/tour.js) — подсказки по текущему экрану
+  if (typeof kxTour !== 'undefined') kxTour.tick();
 }
 
 window.addEventListener('hashchange', route);
@@ -232,6 +235,13 @@ window.addEventListener('online', () => {
  * увидел бы дело без свежей правки методиста либо хаб на пустом прогрессе
  * до того, как подгрузилось серверное досье из LMS. */
 Promise.all([window.__CONTENT_READY__, window.__LMS_READY__]).then(() => {
-  if (!location.hash) location.hash = S.onboarded ? '/hub' : '/onboarding';
-  route();
+  const target = S.onboarded ? '/hub' : '/onboarding';
+  if (!location.hash) {
+    // выставление хэша само поднимет hashchange → route(); второй явный вызов
+    // route() отрисовывал бы стартовый экран дважды (осиротевшие таймеры в
+    // онбординге, лишний сетевой запрос) — поэтому здесь route() не зовём.
+    location.hash = target;
+  } else {
+    route();
+  }
 });

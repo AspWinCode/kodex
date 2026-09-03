@@ -19,16 +19,24 @@ function defaultState() {
     },
     cases: {},              // id → { status, stage, studied[], code, attempts, hintsUsed[], cooldownUntil, solvedAt, claimed, tries }
     messages: [
-      {
-        id: 'msg-1', from: 'viktor', time: 'сегодня 08:12', read: false, caseId: 'case-001',
-        text: 'Агент, для вас есть первое дело. Перехвачена записка курьера — нужен дешифратор. Подробности в картотеке.',
-      },
+      (() => {
+        const first = (typeof CASES !== 'undefined' && playableSequence()[0]) || null;
+        return {
+          id: 'msg-1', from: (first && first.curator) || 'viktor', time: 'сегодня 08:12', read: false,
+          caseId: first ? first.id : null,
+          text: first
+            ? `Агент, для вас есть первое дело: «${first.title}». Подробности в картотеке.`
+            : 'Агент, скоро для вас будет первое дело. Оставайтесь на связи.',
+        };
+      })(),
     ],
     inventory: {},          // shopId → count / true
     polygon: {},            // drillId → { done, code }
     log: [],                // { time, text, caseId }
     jarvisLog: {},          // caseId → [ {who, text} ]
     introSeen: [],          // caseId[] — список дел, чьё кинематографическое вступление уже показано
+    tourStep: null,         // индекс текущего шага онбординга рабочего процесса (js/tour.js); null — ещё не начат
+    tourDone: false,        // онбординг рабочего процесса пройден/пропущен
     events: [],             // журнал игровых событий (Event Bus/Game Event, см. js/engine.js)
   };
 }
@@ -94,12 +102,72 @@ function caseState(id) {
   return S.cases[id];
 }
 
+/* ---------- учебная траектория (Learning Architecture, docs/04) ----------
+ * Дела проходятся последовательно в порядке массива CASES. Дело открывается,
+ * когда раскрыто предыдущее играбельное дело программы. Ранг/репутация больше
+ * НЕ являются ключом доступа (агент не может «перепрыгнуть» через тему,
+ * набрав репутации на лёгких делах) — это признание заслуг и валюта Снабжения.
+ * Непроходимых тупиков нет: у застрявшего дела остывает верстак и есть
+ * Полигон и наводки, но следующая тема не открывается, пока текущая не закрыта. */
+/* Порядок прохождения = (модуль, позиция внутри модуля).
+ * Позиция сид-дела (data.js) = его номер в файле внутри модуля, с шагом 10
+ * (10, 20, 30…). Дело, опубликованное методистом из LMS, несёт поле `order`
+ * (число): вписать между сид-делами — 15, 25…; без `order` — в конец модуля. */
+function playableSequence() {
+  const playable = CASES.filter(c => c.playable);
+  const pos = new Map();
+  const seedCountByModule = {};
+  for (const c of playable) {
+    if (c.order == null) {
+      const m = Number(c.module) || 99;
+      seedCountByModule[m] = (seedCountByModule[m] || 0) + 1;
+      pos.set(c, seedCountByModule[m] * 10);
+    }
+  }
+  for (const c of playable) {
+    if (c.order != null) pos.set(c, Number(c.order));
+    else if (!pos.has(c)) pos.set(c, 9999); // LMS-дело без order — в конец модуля
+  }
+  return playable.slice().sort((a, b) => {
+    const am = Number(a.module) || 99, bm = Number(b.module) || 99;
+    if (am !== bm) return am - bm;
+    return pos.get(a) - pos.get(b);
+  });
+}
+function casePrereq(c) {
+  const seq = playableSequence();
+  const idx = seq.findIndex(x => x.id === c.id);
+  return idx > 0 ? seq[idx - 1] : null;
+}
+
 function caseStatus(c) {
   const cs = S.cases[c.id];
   if (cs && cs.status === CASE_STATE.SOLVED) return CASE_STATE.SOLVED;
   if (cs && cs.status === CASE_STATE.ACTIVE) return CASE_STATE.ACTIVE;
-  if (c.rank > agentRank().level) return CASE_STATE.LOCKED;
+  if (!c.playable) return CASE_STATE.LOCKED;
+  const prev = casePrereq(c);
+  if (prev && caseStatus(prev) !== CASE_STATE.SOLVED) return CASE_STATE.LOCKED;
   return CASE_STATE.AVAILABLE;
+}
+
+/* Следующее дело программы: единственное открытое, но ещё не раскрытое. */
+function nextPlayableCase() {
+  return CASES.find(c => caseStatus(c) === CASE_STATE.AVAILABLE) || null;
+}
+/* Прогресс по модулю: сколько его дел раскрыто из общего числа. */
+function moduleProgress(n) {
+  const cases = CASES.filter(c => c.playable && c.module === n);
+  const solved = cases.filter(c => caseStatus(c) === CASE_STATE.SOLVED).length;
+  return { solved, total: cases.length, done: cases.length > 0 && solved === cases.length };
+}
+/* Модуль, на котором агент сейчас: первый незавершённый (или последний). */
+function currentModule() {
+  const nx = nextPlayableCase();
+  if (nx) return nx.module;
+  const act = activeCases()[0];
+  if (act) return act.module;
+  const last = playableSequence()[playableSequence().length - 1];
+  return last ? last.module : 1;
 }
 
 function agentRank() { return rankByRep(S.agent.reputation); }
@@ -165,19 +233,22 @@ function solveCase(id) {
 }
 
 function queueNextCall() {
-  const next = availableCases().find(c => c.playable && !S.messages.some(m => m.caseId === c.id));
-  if (next) {
+  const next = nextPlayableCase();
+  if (next && !S.messages.some(m => m.caseId === next.id)) {
     const cur = CURATORS[next.curator];
+    const startsModule = casePrereq(next) && casePrereq(next).module !== next.module;
     S.messages.unshift({
       id: 'msg-' + Date.now(), from: next.curator, read: false, caseId: next.id,
       time: 'только что',
-      text: `Агент, ${cur.name.split(' ')[0]} на связи. Для вас новое дело: «${next.title}». Жду в картотеке.`,
+      text: startsModule
+        ? `Агент, ${cur.name.split(' ')[0]} на связи. Открыт новый раздел программы — «${moduleName(next.module)}». Первое дело: «${next.title}». Жду в картотеке.`
+        : `Агент, ${cur.name.split(' ')[0]} на связи. Следующее дело: «${next.title}». Жду в картотеке.`,
     });
-  } else if (availableCases().length === 0 && CASES.some(c => caseStatus(c) === 'locked')) {
+  } else if (!next && CASES.some(c => !c.playable)) {
     if (!S.messages.some(m => m.id === 'msg-locked-tease')) {
       S.messages.unshift({
         id: 'msg-locked-tease', from: 'viktor', read: false, caseId: null, time: 'только что',
-        text: 'Все дела вашего допуска раскрыты. Директорат готовит материалы категории II — набирайте репутацию, агент.',
+        text: 'Вы прошли всю программу подготовки, агент. Директорат готовит особые операции — оставайтесь на связи.',
       });
     }
   }

@@ -129,9 +129,14 @@ async function runOnServer(code, fnName, evidence) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, fnName, evidence }),
     });
+    if (!res.ok) {
+      console.error('[runOnServer] /api/run вернул', res.status);
+      return { runnerError: 'Сервер проверки временно недоступен. Попробуйте ещё раз через минуту.' };
+    }
     return await res.json();
   } catch (e) {
-    return { compileError: 'Не удалось связаться с сервером проверки: ' + e.message };
+    console.error('[runOnServer] сеть недоступна:', e);
+    return { runnerError: 'Не удалось связаться с сервером проверки — проверьте соединение и попробуйте снова.' };
   }
 }
 
@@ -140,7 +145,38 @@ function fmtVal(v) {
   return JSON.stringify(v);
 }
 function fmtCall(fnName, args) {
-  return `${fnName}(${args.map(a => JSON.stringify(a)).join(', ')})`;
+  const a = Array.isArray(args) ? args : [];
+  return `${fnName || 'решение'}(${a.map(x => JSON.stringify(x)).join(', ')})`;
+}
+
+/* Частая беда новичка (особенно ребёнка): русская раскладка клавиатуры —
+ * `print` набирается как `здште`, Python падает с NameError. Грубо вырезаем
+ * строки и комментарии (там кириллица допустима) и смотрим, остались ли
+ * русские буквы в «коде». Не блокирует запуск — только подсказывает. */
+function looksLikeWrongLayout(code) {
+  const stripped = String(code || '')
+    .replace(/"""[\s\S]*?"""/g, '').replace(/'''[\s\S]*?'''/g, '')
+    .replace(/#[^\n]*/g, '')
+    .replace(/"[^"\n]*"/g, '').replace(/'[^'\n]*'/g, '');
+  return /[а-яё]/i.test(stripped);
+}
+
+/* Человеко-понятное «что получилось / что ожидалось» для одного теста.
+ * Работает и для function-mode (вызов функции с аргументами), и для
+ * script-mode (fnName === '' — задачи на print: сверяется вывод программы).
+ * Для script-mode показываем исходные данные (vars) и текст вывода — это
+ * то, что видит и понимает новичок, а не нотация вызова. */
+function fmtTestOutcome(fnName, test, got) {
+  test = test || {};
+  if (!fnName) {
+    const vars = test.vars || {};
+    const keys = Object.keys(vars);
+    const given = keys.length
+      ? 'При ' + keys.map(k => `${k} = ${JSON.stringify(vars[k])}`).join(', ') + ':\n'
+      : '';
+    return `${given}ваш код вывел: ${fmtVal(got)}\nа нужно было: ${fmtVal(test.expect)}`;
+  }
+  return `${fmtCall(fnName, test.args)} → получено ${fmtVal(got)}, ожидалось ${fmtVal(test.expect)}`;
 }
 
 /* ---------- визуализация MiniTurtle (Module 5, «Графика») ----------

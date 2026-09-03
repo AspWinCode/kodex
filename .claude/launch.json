@@ -2,10 +2,11 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "kodex-player",
+      "name": "content-api",
       "runtimeExecutable": "node",
       "runtimeArgs": ["services/content-api/server.mjs"],
       "port": 4173,
+      "autoPort": true,
       "env": { "PYTHON_RUNNER_MODE": "unsafe-local-dev", "SSO_KODEX_SHARED_SECRET": "test-shared-secret-12345" }
     }
   ]

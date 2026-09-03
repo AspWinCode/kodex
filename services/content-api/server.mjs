@@ -160,10 +160,18 @@ function buildLmsProgressSummary(state, gameData) {
 }
 
 function verifyLpSignature(externalRef, signature, secret) {
-  if (!signature || typeof signature !== 'string') return false;
-  const expected = crypto.createHmac('sha256', secret).update(externalRef).digest('hex');
-  const a = Buffer.from(signature, 'hex');
-  const b = Buffer.from(expected, 'hex');
+  return verifyHmacHex(externalRef, signature, secret);
+}
+
+/* HMAC-SHA256(payload) в hex, сравнение в постоянное время. Используется и для
+ * подписи по externalRef (чтение прогресса), и по «сырому» телу запроса
+ * (публикация дел из learning-portal — PUT/DELETE /api/lms-content). */
+function verifyHmacHex(payload, signature, secret) {
+  if (!secret || !signature || typeof signature !== 'string') return false;
+  const expected = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  let a, b;
+  try { a = Buffer.from(signature, 'hex'); b = Buffer.from(expected, 'hex'); }
+  catch (e) { return false; }
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
@@ -344,15 +352,28 @@ function validateCase(c, existingIds) {
   if (!Array.isArray(c.finale) || c.finale.length === 0) errors.push('нет финальной сцены');
   if (!Array.isArray(c.versions) || c.versions.length === 0) errors.push('нет версий для отчёта закрытия дела');
   else if (!c.versions.some(v => v.correct)) errors.push('среди версий нет ни одной верной (correct: true)');
+  // module — раздел учебной программы (1–9). Обязателен для играбельных дел:
+  // без него дело не попадёт ни в одну секцию картотеки Player и «повиснет»
+  // в конце линейной последовательности (см. apps/player/js/state.js).
+  if (c.playable) {
+    const m = Number(c.module);
+    if (!Number.isInteger(m) || m < 1 || m > 9) errors.push('не указан модуль (module) — целое число 1–9');
+  }
+  if (c.order != null && !Number.isFinite(Number(c.order))) errors.push('order, если задан, должен быть числом');
   return errors;
 }
 
 /* ---------- API ---------- */
 
 async function readJsonBody(req) {
+  const raw = await readRawBody(req);
+  return raw ? JSON.parse(raw) : null;
+}
+
+async function readRawBody(req) {
   let body = '';
   for await (const chunk of req) body += chunk;
-  return body ? JSON.parse(body) : null;
+  return body;
 }
 
 function sendJson(res, code, obj) {
@@ -495,6 +516,65 @@ async function handleApi(req, res, pathname, query) {
       if (!status || status === 'approved') cases[cid] = c;
     }
     sendJson(res, 200, { cases, meta: {}, history: {} });
+    return true;
+  }
+
+  // PUT/DELETE /api/lms-content/:slug — публикация дела из learning-portal.
+  // Server-to-server канал (не для браузера): методист ведёт и рецензирует
+  // дело в LMS, а по нажатию «Одобрить» бэкенд LMS шлёт сюда готовое дело.
+  // Подпись — HMAC-SHA256 тем же SSO_KODEX_SHARED_SECRET, что и SSO/progress-sync
+  // (PUT — по сырому телу, DELETE — по slug), заголовок X-LP-Signature.
+  // Дело сразу получает статус approved (рецензия уже прошла на стороне LMS) —
+  // Player видит его немедленно. Studio-правки (/api/content) не затрагиваются.
+  if (pathname.startsWith('/api/lms-content/')) {
+    const slug = decodeURIComponent(pathname.slice('/api/lms-content/'.length));
+    const secret = process.env.SSO_KODEX_SHARED_SECRET;
+    if (!slug || !SAFE_ID.test(slug)) { sendJson(res, 400, { error: 'некорректный slug дела' }); return true; }
+
+    if (req.method === 'PUT') {
+      const rawBody = await readRawBody(req);
+      if (!verifyHmacHex(rawBody, req.headers['x-lp-signature'] || '', secret)) {
+        sendJson(res, 401, { error: 'неверная или отсутствующая подпись' }); return true;
+      }
+      let payload;
+      try { payload = rawBody ? JSON.parse(rawBody) : null; } catch (e) { sendJson(res, 400, { error: 'некорректный JSON' }); return true; }
+      if (!payload || typeof payload !== 'object') { sendJson(res, 400, { error: 'ожидался объект дела' }); return true; }
+      payload.id = slug;
+
+      const store = await readContentStore();
+      const seedIds = await readSeedCaseIds();
+      const existingIds = [...new Set([...seedIds, ...Object.keys(store.cases)])].filter(x => x !== slug);
+      const errors = validateCase(payload, existingIds);
+      if (errors.length) { sendJson(res, 422, { errors }); return true; }
+
+      store.cases[slug] = payload;
+      const version = pushHistory(store, slug, payload, 'learning-portal');
+      const now = Date.now();
+      store.meta[slug] = {
+        status: 'approved', source: 'lms',
+        author: 'learning-portal', savedAt: now,
+        reviewer: 'learning-portal', reviewComment: null, reviewedAt: now,
+      };
+      await writeContentStore(store);
+      sendJson(res, 200, { ok: true, id: slug, version, status: 'approved' });
+      return true;
+    }
+
+    if (req.method === 'DELETE') {
+      if (!verifyHmacHex(slug, req.headers['x-lp-signature'] || '', secret)) {
+        sendJson(res, 401, { error: 'неверная или отсутствующая подпись' }); return true;
+      }
+      const store = await readContentStore();
+      const existed = !!store.cases[slug];
+      delete store.cases[slug];
+      delete store.meta[slug];
+      delete store.history[slug];
+      await writeContentStore(store);
+      sendJson(res, 200, { ok: true, removed: existed });
+      return true;
+    }
+
+    sendJson(res, 405, { error: 'метод не поддерживается' });
     return true;
   }
 

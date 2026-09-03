@@ -490,6 +490,25 @@ a:hover { text-decoration: underline; }
 .registry-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; max-width: 1180px; }
 .empty-state { padding: 60px 20px; text-align: center; color: var(--text-3); display: flex; flex-direction: column; align-items: center; gap: 12px; }
 
+/* ---- картотека: секции по модулям ---- */
+.reg-module { margin-bottom: 30px; }
+.reg-module-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.reg-module-n { font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; color: var(--accent); text-transform: uppercase; }
+.reg-module-name { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text-1); }
+.reg-module-sub { font-size: 12px; color: var(--text-3); }
+.reg-module.is-done .reg-module-name { color: var(--text-2); }
+
+/* ---- хаб: дорожка программы подготовки ---- */
+.program-track { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.program-mod { padding: 12px; border: 1px solid var(--border); border-radius: var(--r-m); background: var(--bg-surface); display: flex; flex-direction: column; gap: 8px; }
+.program-mod-head { display: flex; align-items: baseline; gap: 8px; }
+.program-mod-n { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
+.program-mod-name { font-size: 12px; font-weight: 600; color: var(--text-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.program-mod.is-current { border-color: var(--accent-border); background: var(--accent-subtle); }
+.program-mod.is-current .program-mod-name { color: var(--text-1); }
+.program-mod.is-locked { opacity: .55; }
+.program-mod.is-done .rep-fill { background: var(--success, var(--accent)); }
+
 /* ============ брифинг ============ */
 .briefing-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr); gap: 28px; max-width: 1100px; }
 .briefing-feed { display: flex; flex-direction: column; gap: 16px; }
@@ -892,6 +911,31 @@ a:hover { text-decoration: underline; }
   .doc-paper { padding: 22px 18px; }
   .comms-panel { width: 100vw; }
   .jarvis-panel { right: 8px; bottom: 78px; }
+  /* нижняя навигация занимает 56px — поднимаем FAB Джарвисмена над ней */
+  .jarvis-fab { right: 14px; bottom: 68px; }
   .modal { padding: 18px; }
   .stagebar { overflow-x: auto; }
+  .kx-tour-pop { max-width: calc(100vw - 24px); }
 }
+
+/* ============ первый онбординг рабочего процесса (js/tour.js) ============ */
+.kx-tour { position: fixed; inset: 0; z-index: 1150; pointer-events: none; }
+.kx-tour-mask { position: fixed; background: rgba(2, 3, 4, 0.62); pointer-events: auto; }
+.kx-tour-ring {
+  position: fixed; border-radius: var(--r-m); pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent), var(--glow-accent);
+  transition: top .18s var(--ease), left .18s var(--ease), width .18s var(--ease), height .18s var(--ease);
+}
+.kx-tour-pop {
+  position: fixed; width: 320px; max-width: calc(100vw - 24px);
+  background: var(--bg-raised); border: 1px solid var(--accent-border);
+  border-radius: var(--r-l); padding: 16px 18px 14px;
+  box-shadow: var(--shadow-float), var(--glow-accent);
+  pointer-events: auto; animation: fadein .18s ease-out both;
+}
+.kx-tour-step { font-family: var(--font-display); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.kx-tour-title { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--text-1); margin-bottom: 6px; }
+.kx-tour-text { font-size: 13px; line-height: 20px; color: var(--text-2); }
+.kx-tour-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.kx-tour-skip { font-size: 11px; color: var(--text-3); text-decoration: underline; text-underline-offset: 2px; }
+.kx-tour-skip:hover { color: var(--text-2); }

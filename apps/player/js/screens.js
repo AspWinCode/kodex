@@ -171,8 +171,10 @@ function renderOnboarding(root) {
     }
     if (li === KX_TERMINAL_LINES.length - 1) cursor.style.display = '';
     const line = KX_TERMINAL_LINES[li];
+    const slot = root.querySelector('#kx-tl-' + li);
+    if (!slot) return; // онбординг перерисован (двойной route на старте) — этот цикл осиротел
     if (ci <= line.length) {
-      root.querySelector('#kx-tl-' + li).textContent = line.slice(0, ci);
+      slot.textContent = line.slice(0, ci);
       ci++;
       setTimeout(typeNext, 30 + Math.random() * 12);
     } else { li++; ci = 0; setTimeout(typeNext, 260); }
@@ -219,7 +221,11 @@ function renderOnboarding(root) {
       cleanupRain && cleanupRain();
       S.onboarded = true; save();
       go('/hub');
-      setTimeout(() => toast('info', 'Входящий вызов', 'Виктор Кодэкс: дело «Перехваченный шифр»', { label: 'Открыть канал', fn: openComms }), 500);
+      setTimeout(() => {
+        const first = playableSequence()[0];
+        const cur = first ? CURATORS[first.curator] : CURATORS.viktor;
+        toast('info', 'Входящий вызов', `${cur.name}: дело «${first ? first.title : '—'}»`, { label: 'Открыть канал', fn: openComms });
+      }, 500);
     }, 1100);
   };
 }
@@ -227,11 +233,13 @@ function renderOnboarding(root) {
 /* ================= S1. Оперативный центр ================= */
 function renderHub(root) {
   const act = activeCases();
-  const avail = availableCases().slice(0, 3);
   const rank = agentRank();
   const nxt = nextRank();
   const now = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const msgs = S.messages.slice(0, 3);
+  const nx = nextPlayableCase();
+  const solvedN = solvedCases().length;
+  const curMod = currentModule();
 
   let mainBlock;
   if (act.length) {
@@ -250,38 +258,62 @@ function renderHub(root) {
       ${pictureScale(c.evidence ? c.evidence.length : 3, done, true)}
       <div><button class="btn btn-primary btn-l" data-go="/case/${c.id}/${stageRoute(cs)}">Продолжить расследование</button></div>
     </div>`;
-  } else if (!solvedCases().length) {
+  } else if (nx) {
+    const startsModule = casePrereq(nx) && casePrereq(nx).module !== nx.module;
     mainBlock = `
-    <div class="card active-case-card" style="border-color:var(--accent-border)">
-      <div class="mono-s" style="color:var(--accent)">ПЕРВЫЙ ВЫЗОВ</div>
-      <div class="display-m">Вас ожидает первое дело, агент</div>
-      <div class="t2" style="font-size:13px">Директор оставил вызов на вашем терминале. Откройте канал связи или загляните в картотеку.</div>
-      <div style="display:flex;gap:10px"><button class="btn btn-primary" data-act="comms">Открыть канал</button>
-      <button class="btn btn-secondary" data-go="/registry">В картотеку</button></div>
+    <div class="card card-folder active-case-card is-active-case case-card" style="border-color:var(--accent-border)">
+      <div class="case-card-top">
+        <span class="case-card-num">${esc(nx.num)}</span>
+        <span class="badge badge-accent">${solvedN ? 'Следующее дело' : 'Первое дело'}</span>
+        <span class="badge badge-neutral">Модуль ${nx.module} · ${esc(moduleName(nx.module))}</span>
+      </div>
+      <div class="display-m">${esc(nx.title)}</div>
+      <div class="t2" style="font-size:13px">${esc(nx.anno)}</div>
+      ${startsModule ? `<div class="mono-s" style="color:var(--accent)">▲ Новый раздел программы: ${esc(moduleName(nx.module))}</div>` : ''}
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-primary btn-l" data-case="${nx.id}">${solvedN ? 'Открыть дело' : 'Открыть первое дело'}</button>
+        <button class="btn btn-secondary" data-go="/registry">Вся картотека</button>
+      </div>
     </div>`;
   } else {
     mainBlock = `
     <div class="card active-case-card">
-      <div class="display-m t2">Ожидание новых дел</div>
-      <div class="t2" style="font-size:13px">Активных расследований нет. Загляните в картотеку — или Директорат вскоре выйдет на связь.</div>
+      <div class="display-m">Программа подготовки пройдена</div>
+      <div class="t2" style="font-size:13px">Все дела учебной программы раскрыты, агент. Директорат готовит особые операции — оставайтесь на связи.</div>
       <div><button class="btn btn-secondary" data-go="/registry">Открыть картотеку</button></div>
     </div>`;
   }
 
-  root.innerHTML = `
-  <div class="hub-grid">
-    <div class="hub-summary">СВОДКА НА ${now} // АГЕНТ <b>${esc(S.agent.callsign)}</b> // ДОПУСК ${'I'.repeat(rank.level)} · ${esc(rank.name.toUpperCase())}</div>
-    <div class="hub-main">
-      ${mainBlock}
+  const programBlock = `
       <div>
         <div class="section-head">
-          <span class="section-title">Доступные дела</span>
+          <span class="section-title">Программа подготовки</span>
           <a href="#/registry" style="font-size:12px">Вся картотека →</a>
         </div>
-        <div class="hub-cases-row">
-          ${avail.length ? avail.map(caseCardHTML).join('') : `<div class="body-s t3">Новых дел на вашем допуске нет — Директорат готовит вызов.</div>`}
+        <div class="program-track">
+          ${MODULES.map(m => {
+            const p = moduleProgress(m.n);
+            if (!p.total) return '';
+            const state = p.done ? 'done' : (m.n === curMod ? 'current' : (m.n < curMod ? 'done' : 'locked'));
+            const pct = p.total ? Math.round(p.solved / p.total * 100) : 0;
+            return `<div class="program-mod is-${state}">
+              <div class="program-mod-head">
+                <span class="program-mod-n">М${m.n}</span>
+                <span class="program-mod-name">${esc(m.name)}</span>
+                <span class="mono-s t3">${state === 'locked' ? ICONS.lock : p.solved + '/' + p.total}</span>
+              </div>
+              <div class="rep-bar"><div class="rep-fill" style="width:${pct}%"></div></div>
+            </div>`;
+          }).join('')}
         </div>
-      </div>
+      </div>`;
+
+  root.innerHTML = `
+  <div class="hub-grid">
+    <div class="hub-summary">СВОДКА НА ${now} // АГЕНТ <b>${esc(S.agent.callsign)}</b> // ${esc(rank.name.toUpperCase())} · МОДУЛЬ ${curMod} «${esc(moduleName(curMod).toUpperCase())}»</div>
+    <div class="hub-main">
+      ${mainBlock}
+      ${programBlock}
     </div>
     <div class="hub-side">
       <div class="card">
@@ -295,13 +327,13 @@ function renderHub(root) {
           <div class="chevron-mark">${ICONS.chevron}</div>
           <div>
             <div class="heading-s">${esc(rank.name)}</div>
-            <div class="mono-s t3">допуск ${'I'.repeat(rank.level)} · репутация ${S.agent.reputation}</div>
+            <div class="mono-s t3">звание · репутация ${S.agent.reputation}</div>
           </div>
         </div>
         ${nxt ? `<div>
           <div class="rep-bar"><div class="rep-fill" style="width:${Math.min(100, Math.round((S.agent.reputation - rank.threshold) / (nxt.threshold - rank.threshold) * 100))}%"></div></div>
-          <div class="mono-s t3" style="margin-top:5px">до допуска «${esc(nxt.name)}»: ${nxt.threshold - S.agent.reputation} репутации</div>
-        </div>` : `<div class="mono-s" style="color:var(--accent)">Высший допуск агентства</div>`}
+          <div class="mono-s t3" style="margin-top:5px">до звания «${esc(nxt.name)}»: ${nxt.threshold - S.agent.reputation} репутации</div>
+        </div>` : `<div class="mono-s" style="color:var(--accent)">Высшее звание агентства</div>`}
         <div class="stat-mini"><span>Баланс</span><span class="mono">${S.agent.credits} кр</span></div>
         <div class="stat-mini"><span>Серия раскрытий</span><span class="mono">${S.agent.streak}</span></div>
         <button class="btn btn-secondary btn-s" data-go="/terminal/dossier">Личный терминал</button>
@@ -337,45 +369,70 @@ function evidenceProgress(c, cs) {
 /* ================= S2. Картотека ================= */
 let registryFilter = 'all';
 function renderRegistry(root) {
-  const counts = {
-    active: activeCases().length,
-    available: availableCases().length,
-    locked: CASES.filter(c => caseStatus(c) === 'locked').length,
-    solved: solvedCases().length,
-  };
-  const filters = [['all', 'Все'], ['available', 'Доступные'], ['active', 'В работе'], ['solved', 'Раскрытые']];
-  let list = CASES.slice().sort((a, b) => {
-    const order = { active: 0, available: 1, locked: 2, solved: 3 };
-    return order[caseStatus(a)] - order[caseStatus(b)];
-  });
-  if (registryFilter !== 'all') list = list.filter(c => caseStatus(c) === registryFilter);
+  const filters = [['all', 'Все'], ['available', 'Открытые'], ['active', 'В работе'], ['solved', 'Раскрытые']];
+  const total = playableSequence().length;
+  const solved = solvedCases().length;
 
   root.innerHTML = `
   <div class="registry-head">
     <div class="display-l">Картотека дел</div>
-    <div class="mono-s t3">В работе: ${counts.active} · Доступно: ${counts.available} · Засекречено: ${counts.locked} · Раскрыто: ${counts.solved}</div>
+    <div class="mono-s t3">Раскрыто ${solved} из ${total} · В работе ${activeCases().length} · Открыто сейчас ${availableCases().length}</div>
   </div>
   <div class="filters">
     <div class="seg-control">${filters.map(([k, l]) => `<button class="seg-btn ${registryFilter === k ? 'is-active' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
   </div>
-  ${list.length ? `<div class="registry-grid">${list.map(caseCardHTML).join('')}</div>`
-    : `<div class="empty-state"><span style="font-size:30px">🗂️</span><div>По этому запросу дел в реестре нет.</div></div>`}
-  `;
-  root.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { registryFilter = b.dataset.filter; renderRegistry(root); });
+  <div id="registry-body"></div>`;
+
+  renderRegistryBody(root.querySelector('#registry-body'));
+  root.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => {
+    registryFilter = b.dataset.filter;
+    root.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('is-active', x.dataset.filter === registryFilter));
+    renderRegistryBody(root.querySelector('#registry-body'));
+  });
   bindCommon(root);
+}
+
+function renderRegistryBody(box) {
+  const seq = playableSequence();
+  const sections = MODULES.map(m => {
+    let list = seq.filter(c => c.module === m.n);
+    if (!list.length) return '';
+    if (registryFilter !== 'all') list = list.filter(c => caseStatus(c) === registryFilter);
+    if (!list.length) return '';
+    const p = moduleProgress(m.n);
+    const done = p.done;
+    return `
+    <section class="reg-module ${done ? 'is-done' : ''}">
+      <div class="reg-module-head">
+        <span class="reg-module-n">Модуль ${m.n}</span>
+        <span class="reg-module-name">${esc(m.name)}</span>
+        <span class="reg-module-sub">${esc(m.short)}</span>
+        <span class="mono-s ${done ? '' : 't3'}" style="margin-left:auto">${done ? '✓ пройден' : p.solved + '/' + p.total}</span>
+      </div>
+      <div class="registry-grid">${list.map(caseCardHTML).join('')}</div>
+    </section>`;
+  }).join('');
+
+  box.innerHTML = sections
+    || `<div class="empty-state"><span style="font-size:30px">🗂️</span><div>По этому фильтру дел нет.</div></div>`;
+  bindCommon(box);
 }
 
 function caseCardHTML(c) {
   const st = caseStatus(c);
   const badges = {
-    available: '<span class="badge badge-neutral">Доступно</span>',
+    available: '<span class="badge badge-neutral">Открыто</span>',
     active: '<span class="badge badge-accent">В работе</span>',
     solved: '<span class="badge badge-success">Раскрыто</span>',
-    locked: `<span class="badge badge-locked">${ICONS.lock} Засекречено</span>`,
+    locked: `<span class="badge badge-locked">${ICONS.lock} Закрыто</span>`,
   };
-  const anno = st === 'locked'
-    ? `ГРИФ «СЕКРЕТНО» · ТРЕБУЕТСЯ ДОПУСК ${'I'.repeat(c.rank)}`
-    : c.anno;
+  let anno = c.anno;
+  if (st === 'locked') {
+    const prev = casePrereq(c);
+    anno = !c.playable
+      ? 'Досье засекречено Директоратом — откроется позже.'
+      : (prev ? `Откроется после дела ${prev.num} «${prev.title}».` : 'Откроется по ходу программы.');
+  }
   return `
   <div class="card card-folder card-click case-card ${st === 'active' ? 'is-active-case' : ''} ${st === 'solved' ? 'is-solved' : ''} ${st === 'locked' ? 'is-locked' : ''}" data-case="${c.id}" tabindex="0">
     <div class="case-card-top">
@@ -387,7 +444,7 @@ function caseCardHTML(c) {
     <div class="case-card-meta">
       ${diffDots(c.difficulty)}
       <span class="credits">${ICONS.coin} ${c.rewardCredits} кр</span>
-      <span>допуск ${'I'.repeat(c.rank)}</span>
+      <span>модуль ${c.module}</span>
     </div>
   </div>`;
 }
@@ -450,28 +507,33 @@ const CASE_INTRO_DATA = {
     },
   };
 
-/* Автосборка сцены из реальных данных дела (briefing/goal/evidence/suspects) —
- * используется для всех дел, кроме тех трёх, что поставлены вручную выше.
- * lines1 — это настоящий briefing дела (тот же текст, что и на экране
- * брифинга), поэтому у каждого дела свой, содержательный пролог, а не
- * шаблонная заглушка. */
+/* Автосборка сцены-пролога из данных дела. Пролог — это КРЮЧОК (атмосфера +
+ * завязка), а не пересказ брифинга: ученик увидит полный брифинг сразу после,
+ * на экране «Брифинг», поэтому дублировать его текст здесь нельзя (иначе одно
+ * и то же читается дважды подряд). lines1 собирается из анонса/фигурантов
+ * дела, lines2 — короткий кивок «материалы на верстаке». Подробности —
+ * в брифинге. */
 function generateIntroData(c) {
   const char1Key = CI_CHARACTERS[c.curator] ? c.curator : 'viktor';
   const char2Key = char1Key === 'anna' ? 'rita' : 'anna';
   const evidenceNames = (c.evidence || []).map(e => e.name);
+  const hasSuspects = c.suspects && c.suspects !== '—';
 
   return {
     caseNum: c.num,
     caseTitle: c.title.toUpperCase(),
     char1: CI_CHARACTERS[char1Key],
     char2: CI_CHARACTERS[char2Key],
-    lines1: (c.briefing || []).map(b => b.text),
+    lines1: [
+      'Агент, на связи.',
+      c.anno || 'Для вас новое дело.',
+      hasSuspects ? `В деле фигурируют: ${c.suspects}.` : 'Дело уже легло вам на стол.',
+      'Полный брифинг — внутри. Открывайте.',
+    ],
     lines2: [
-      'Материалы уже на верстаке.',
-      c.goal || '',
-      evidenceNames.length ? `Подтверди улики («${evidenceNames[0]}»${evidenceNames.length > 1 ? ' и далее' : ''}) — и дело будет закрыто.` : 'Подтверди решение — и дело будет закрыто.',
-      'Жду сигнала, агент.',
-      '',
+      'Материалы дела я подготовила.',
+      'Разберите брифинг, изучите документы — и на верстак.',
+      'Удачи, агент.',
     ],
     ctaText: 'Открыть материалы дела',
     docs: {
@@ -487,6 +549,7 @@ function generateIntroData(c) {
       log: evidenceNames.length
         ? evidenceNames.slice(0, 5).map(n => `<span class="ci-red">${esc(n)} — не подтверждено</span>`)
         : ['<span class="ci-red">улики не заведены</span>'],
+      mapTitle: 'СВЯЗИ ПО ДЕЛУ',
       mapNote: `▲ Улик к проверке: ${evidenceNames.length}`,
       receipt: evidenceNames.length
         ? evidenceNames.map(n => [esc(n), '<span class="ci-red">???</span>'])
@@ -579,7 +642,7 @@ function renderCaseIntro(root, caseId, agentName, onComplete) {
           <div class="ci-doc-body">${d.docs.report.map(r => `<p>${r}</p>`).join('')}</div>
         </div>
         <div class="ci-doc ci-doc-map">
-          <div class="ci-doc-head">СХЕМА ТАЙНИКА</div>
+          <div class="ci-doc-head">${d.docs.mapTitle || 'СХЕМА ДЕЛА'}</div>
           <div class="ci-map-grid">${Array.from({length:15},(_,i)=>`<div class="ci-shelf${[3,7,11].includes(i)?' ci-shelf-hot':''}"></div>`).join('')}</div>
           <div class="ci-map-note">${d.docs.mapNote}</div>
         </div>
@@ -841,24 +904,31 @@ function openCaseModal(id) {
   const st = caseStatus(c);
   const cur = CURATORS[c.curator];
   let action = '';
+  const prereq = casePrereq(c);
   if (st === 'available') action = `<button class="btn btn-primary btn-l" data-x="take">Взять в работу</button>`;
   else if (st === 'active') action = `<button class="btn btn-primary btn-l" data-x="cont">Продолжить</button>`;
   else if (st === 'solved') action = `<button class="btn btn-secondary" data-x="arch">Открыть личное дело</button>`;
-  else action = `<button class="btn btn-secondary" data-x="ranks">К повышению допуска</button>`;
+  else if (c.playable && prereq && caseStatus(prereq) !== 'solved') action = `<button class="btn btn-secondary" data-x="prev">К делу ${esc(prereq.num)}</button>`;
+  else action = '';
 
   const body = st === 'locked'
     ? `<div style="padding:18px;border:1px dashed var(--locked-border);border-radius:8px;text-align:center;color:var(--locked)">
         <div style="margin-bottom:6px">${ICONS.lock}</div>
-        <div class="label">Материалы засекречены</div>
-        <div class="body-s" style="margin-top:8px">Требуется допуск ${'I'.repeat(c.rank)} «${esc(RANKS[c.rank - 1].name)}».<br>
-        До допуска: ${Math.max(0, RANKS[c.rank - 1].threshold - S.agent.reputation)} репутации.</div>
+        <div class="label">Дело ещё закрыто</div>
+        <div class="body-s" style="margin-top:8px">${
+          !c.playable
+            ? 'Досье засекречено Директоратом — откроется позже по ходу программы.'
+            : (prereq
+                ? `Сначала раскройте предыдущее дело программы — <b>${esc(prereq.num)} «${esc(prereq.title)}»</b>.`
+                : 'Дело откроется по ходу программы.')
+        }</div>
       </div>`
     : `<p class="body-l" style="color:var(--text-2)">${esc(c.anno)}</p>`;
 
   const m = openModal(`
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
       <span class="mono-s t3">${esc(c.num)}</span>
-      ${st === 'solved' ? '<span class="badge badge-success">Раскрыто</span>' : st === 'active' ? '<span class="badge badge-accent">В работе</span>' : st === 'locked' ? '<span class="badge badge-locked">Засекречено</span>' : '<span class="badge badge-neutral">Доступно</span>'}
+      ${st === 'solved' ? '<span class="badge badge-success">Раскрыто</span>' : st === 'active' ? '<span class="badge badge-accent">В работе</span>' : st === 'locked' ? '<span class="badge badge-locked">Закрыто</span>' : '<span class="badge badge-neutral">Открыто</span>'}
     </div>
     <div class="display-l" style="margin-bottom:10px">${esc(c.title)}</div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
@@ -901,7 +971,7 @@ function openCaseModal(id) {
     }
     else if (x.dataset.x === 'cont') go(`/case/${id}/${stageRoute(caseState(id))}`);
     else if (x.dataset.x === 'arch') go(`/archive/${id}`);
-    else if (x.dataset.x === 'ranks') go('/terminal/ranks');
+    else if (x.dataset.x === 'prev' && prereq) openCaseModal(prereq.id);
   });
 }
 
@@ -1069,7 +1139,7 @@ function renderBench(root, c) {
     </div>
     <div class="bench-split">
       <div class="bench-editor-col" style="position:relative">
-        <div class="bench-tab">${ICONS.doc} обработчик_улик.js <span class="bench-save mono" id="save-ind"></span></div>
+        <div class="bench-tab">${ICONS.doc} обработчик_улик.py <span class="bench-save mono" id="save-ind"></span></div>
         <textarea class="code-editor" id="code" spellcheck="false">${esc(cs.code)}</textarea>
         <div class="bench-console">
           <div class="console-head"><span class="net-dot" style="background:var(--info)"></span> Черновой прогон</div>
@@ -1134,16 +1204,29 @@ function renderBench(root, c) {
   };
 
   const out = root.querySelector('#console-out');
+  const layoutWarn = (code) => {
+    if (looksLikeWrongLayout(code)) {
+      sfx('warn');
+      toast('warning', 'Проверьте раскладку', 'В коде есть русские буквы. Команды Python пишутся английскими — переключите раскладку (Alt+Shift). Русский текст допустим только в кавычках.');
+      return true;
+    }
+    return false;
+  };
   root.querySelector('#dry-run').onclick = async () => {
     cs.code = cm.getValue(); save();
+    layoutWarn(cs.code);
     out.innerHTML = `<span class="dim">Отправка на сервер…</span>`;
     // Черновой прогон проверяет только первый тест каждой улики — быстрый
     // предпросмотр, не тратящий попытку (сама попытка списывается только
     // на «Отправить на проверку», см. #submit ниже).
     const preview = c.evidence.map(ev => ({ id: ev.id, tests: [ev.tests[0]] }));
     const response = await runOnServer(cs.code, c.fnName, preview);
+    if (response.runnerError) {
+      out.innerHTML = `<span class="dim">⏳ ${esc(response.runnerError)}</span>`;
+      return;
+    }
     if (response.compileError) {
-      out.innerHTML = `<span class="err">✗ Улика повреждена: обработчик не запустился.</span>\n<span class="dim">${esc(response.compileError)}</span>`;
+      out.innerHTML = `<span class="err">✗ В коде ошибка — Python не смог его выполнить:</span>\n<span class="dim">${esc(response.compileError)}</span>`;
       return;
     }
     const byId = Object.fromEntries((response.results || []).map(r => [r.evidenceId, r]));
@@ -1151,14 +1234,16 @@ function renderBench(root, c) {
       const t = ev.tests[0];
       const r = byId[ev.id];
       const ok = r && r.pass;
-      const got = r ? (r.crashed ? r.error : (r.pass ? t.expect : r.got)) : 'нет ответа';
-      return `${ok ? '<span class="ok">✓</span>' : '<span class="err">✗</span>'} ${esc(fmtCall(c.fnName, t.args))} → ${esc(fmtVal(got))} <span class="dim">(ожидалось: ${esc(fmtVal(t.expect))})</span>`;
+      if (ok) return `<span class="ok">✓</span> ${esc(ev.name)} — сходится`;
+      if (r && r.crashed) return `<span class="err">✗</span> ${esc(ev.name)}: ошибка выполнения\n<span class="dim">${esc(r.error)}</span>`;
+      return `<span class="err">✗</span> ${esc(ev.name)}\n<span class="dim">${esc(fmtTestOutcome(c.fnName, t, r ? r.got : 'нет ответа'))}</span>`;
     });
     out.innerHTML = lines.join('\n');
   };
 
   root.querySelector('#submit').onclick = () => {
     cs.code = cm.getValue(); save();
+    if (layoutWarn(cs.code)) return; // не тратим попытку на заведомо русскую раскладку
     go(`/case/${c.id}/check?run=1`);
   };
 
@@ -1245,14 +1330,17 @@ function renderCheck(root, c, autorun) {
     // Runner — самый критичный по безопасности компонент платформы.
     const response = await runOnServer(cs.code || '', c.fnName, c.evidence);
 
-    if (response.compileError) {
-      // решение не запустилось — попытку возвращаем
+    if (response.runnerError || response.compileError) {
+      // решение не запустилось (сбой сервера или ошибка в коде) — попытку возвращаем
       cs.attempts += 1; cs.tries -= 1; save();
       root.querySelector('#chk-att').innerHTML = attemptsDots(cs.attempts, MAX_ATTEMPTS);
-      rows.forEach(r => { r.className = 'check-row fail'; r.querySelector('.check-row-status').innerHTML = `${ICONS.cross} не запускалась`; });
+      const isInfra = !!response.runnerError;
+      rows.forEach(r => { r.className = 'check-row fail'; r.querySelector('.check-row-status').innerHTML = `${ICONS.cross} ${isInfra ? 'не проверено' : 'не запускалась'}`; });
       root.querySelector('#check-detail').innerHTML = `<div class="check-detail">
-        <div style="color:var(--error)">✗ Обработчик не запустился — попытка не списана.</div>
-        <div class="exp" style="margin-top:6px">${esc(response.compileError)}</div>
+        <div style="color:var(--${isInfra ? 'warning' : 'error'})">${isInfra
+          ? '⏳ ' + esc(response.runnerError) + ' Попытка не списана.'
+          : '✗ В коде ошибка — Python не смог его выполнить. Попытка не списана.'}</div>
+        ${isInfra ? '' : `<div class="exp" style="margin-top:6px">${esc(response.compileError)}</div>`}
       </div>`;
       actions.innerHTML = `<button class="btn btn-primary" data-go="/case/${c.id}/bench">Вернуться на верстак</button>`;
       bindCommon(actions);
@@ -1285,6 +1373,10 @@ function renderCheck(root, c, autorun) {
       save();
 
       if (!failed.length) {
+        // успешная отправка не стоит попытки — списание при запуске откатываем
+        // (cs.tries остаётся: это счётчик точности, число отправок на проверку)
+        cs.attempts = Math.min(MAX_ATTEMPTS, cs.attempts + 1); save();
+        root.querySelector('#chk-att').innerHTML = attemptsDots(cs.attempts, MAX_ATTEMPTS);
         logGameEvent('task.check_passed', { caseId: c.id, attemptsLeft: cs.attempts, tries: cs.tries });
         sfx('success'); toast('success', 'Все улики подтверждены', 'Дело готово к закрытию, агент.');
         if (c.visual === 'turtle') {
@@ -1305,10 +1397,10 @@ function renderCheck(root, c, autorun) {
       const f = failed[0];
       sfx('fail'); logGameEvent('task.check_failed', { caseId: c.id, evidenceId: f.ev.id, crashed: !!f.r.crashed });
       const detail = f.r.crashed
-        ? `<div style="color:var(--error)">✗ ${esc(f.ev.name)}: обработчик остановился с ошибкой.</div>
+        ? `<div style="color:var(--error)">✗ ${esc(f.ev.name)}: код остановился с ошибкой.</div>
            <div class="exp" style="margin-top:6px">${esc(f.r.error)}</div>`
-        : `<div style="color:var(--error)">✗ ${esc(f.ev.name)}: улика не сходится.</div>
-           <div class="exp" style="margin-top:6px">${esc(fmtCall(c.fnName, f.r.test.args))} → получено ${esc(fmtVal(f.r.got))}, ожидалось ${esc(fmtVal(f.r.test.expect))}</div>`;
+        : `<div style="color:var(--error)">✗ ${esc(f.ev.name)}: результат не сходится.</div>
+           <div class="exp" style="margin-top:6px;white-space:pre-wrap">${esc(fmtTestOutcome(c.fnName, f.r.test, f.r.got))}</div>`;
       root.querySelector('#check-detail').innerHTML = `<div class="check-detail">${detail}</div>`;
 
       if (cs.attempts <= 0) {
@@ -1418,9 +1510,9 @@ function renderReport(root, c) {
       setTimeout(() => {
         const m = openModal(`<div class="event-modal">
           <div class="event-icon">🎖️</div>
-          <div class="display-l" style="color:var(--accent)">Повышение допуска</div>
-          <p class="t2">Директорат присваивает вам звание<br><b style="color:var(--text-1)">«${esc(rankAfter.name)}»</b> — допуск ${'I'.repeat(rankAfter.level)}.</p>
-          <p class="body-s t3">${esc(rankAfter.note)}. Засекреченные дела вашего уровня рассекречены.</p>
+          <div class="display-l" style="color:var(--accent)">Новое звание</div>
+          <p class="t2">Директорат присваивает вам звание<br><b style="color:var(--text-1)">«${esc(rankAfter.name)}»</b>.</p>
+          <p class="body-s t3">${esc(rankAfter.note)}.</p>
           <button class="btn btn-primary btn-l" data-x="ok">Принято</button>
         </div>`, { locked: true });
         m.modal.querySelector('[data-x=ok]').onclick = m.close;
@@ -1603,7 +1695,7 @@ function renderDrill(root, id, fromCase) {
     </div>
     <div class="bench-task open" style="margin-bottom:12px">${esc(d.task)}</div>
     <div class="bench-editor-col">
-      <div class="bench-tab">${ICONS.doc} учение.js</div>
+      <div class="bench-tab">${ICONS.doc} учение.py</div>
       <textarea class="code-editor" id="drill-code" spellcheck="false" style="min-height:180px">${esc(ps.code)}</textarea>
       <div class="bench-console">
         <div class="console-head">Результат</div>
@@ -1621,7 +1713,8 @@ function renderDrill(root, id, fromCase) {
     const out = root.querySelector('#drill-out');
     out.innerHTML = `<span class="dim">Отправка на сервер…</span>`;
     const response = await runOnServer(ps.code, d.fnName, [{ id: 'drill', tests: d.tests }]);
-    if (response.compileError) { out.innerHTML = `<span class="err">✗ ${esc(response.compileError)}</span>`; return; }
+    if (response.runnerError) { out.innerHTML = `<span class="dim">⏳ ${esc(response.runnerError)}</span>`; return; }
+    if (response.compileError) { out.innerHTML = `<span class="err">✗ В коде ошибка — Python не смог его выполнить:</span>\n<span class="dim">${esc(response.compileError)}</span>`; return; }
     const res = (response.results || [])[0] || { pass: false, crashed: true, error: 'Раннер не вернул результат' };
     if (res.pass) {
       const visualHtml = d.visual === 'turtle' ? renderTurtlePath(response.lastResult)
@@ -1639,7 +1732,7 @@ function renderDrill(root, id, fromCase) {
     } else {
       out.innerHTML = res.crashed
         ? `<span class="err">✗ Остановка: ${esc(res.error)}</span>`
-        : `<span class="err">✗ ${esc(fmtCall(d.fnName, res.test.args))} → ${esc(fmtVal(res.got))}</span> <span class="dim">(ожидалось: ${esc(fmtVal(res.test.expect))})</span>`;
+        : `<span class="err">✗ не сходится</span>\n<span class="dim">${esc(fmtTestOutcome(d.fnName, res.test, res.got))}</span>`;
     }
   };
   bindCommon(root);
@@ -1661,7 +1754,7 @@ function renderArchive(root, id, tab) {
         <div class="body-s t3">${esc(m.type)} · ${esc(m.meta.source)}</div></div></div></div>`).join('');
   } else if (tab === 'solution') {
     body = `<div class="bench-editor-col" style="max-width:720px">
-      <div class="bench-tab">${ICONS.doc} обработчик_улик.js · только чтение</div>
+      <div class="bench-tab">${ICONS.doc} обработчик_улик.py · только чтение</div>
       <div class="code-editor" style="white-space:pre-wrap;flex:none">${esc(cs.code || '—')}</div></div>`;
   } else if (tab === 'finale') {
     body = `<div class="report-final" style="max-width:640px">
