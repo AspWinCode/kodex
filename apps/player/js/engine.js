@@ -68,7 +68,7 @@ function calcCaseReward(c) {
 // Модули 1 и 2 объединены в один значок «Стажёр раскрыт» (mod-12): дела
 // проходятся последовательно, поэтому к моменту закрытия модуля 2 модуль 1
 // уже закрыт — проверка на module 2 достаточна.
-const MODULE_BADGE = { 2: 'mod-12', 3: 'mod-3', 4: 'mod-4', 5: 'mod-5', 6: 'mod-6', 7: 'mod-7', 8: 'mod-8', 9: 'mod-9' };
+const MODULE_BADGE = { 2: 'mod-12', 3: 'mod-3', 4: 'mod-4', 6: 'mod-6', 7: 'mod-7', 8: 'mod-8', 9: 'mod-9' };
 
 function checkAchievements(c, cs) {
   const earned = ['first-case'];
@@ -91,10 +91,10 @@ function checkAchievements(c, cs) {
 
   const badgeForModule = c.module && MODULE_BADGE[c.module];
   if (badgeForModule) {
-    const moduleCases = CASES.filter(x => x.playable && x.module === c.module);
+    const moduleCases = playableSequence().filter(x => x.module === c.module);
     if (moduleCases.length && moduleCases.every(x => solvedIds.has(x.id))) earned.push(badgeForModule);
   }
-  const allPlayable = CASES.filter(x => x.playable);
+  const allPlayable = playableSequence();
   if (allPlayable.length && allPlayable.every(x => solvedIds.has(x.id))) earned.push('certificate');
 
   return earned;
@@ -104,7 +104,8 @@ function checkAchievements(c, cs) {
 // (вызываются напрямую из overlays.js/screens.js в момент действия, а не
 // через checkAchievements, потому что не привязаны к раскрытию дела).
 function checkPolygonScoutAchievement() {
-  if (POLYGON.length && POLYGON.every(d => S.polygon[d.id] && S.polygon[d.id].done)) grantBadge('polygon-scout');
+  const drills = playableDrills();
+  if (drills.length && drills.every(d => S.polygon[d.id] && S.polygon[d.id].done)) grantBadge('polygon-scout');
 }
 function checkShopAchievement() {
   if (SHOP.length && SHOP.every(i => S.inventory[i.id])) grantBadge('well-equipped');

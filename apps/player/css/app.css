@@ -714,6 +714,8 @@ a:hover { text-decoration: underline; }
 }
 .jarvis-fab:hover { border-color: var(--info); box-shadow: 0 0 24px rgba(77,163,232,.25); }
 .jarvis-fab .core { transform: rotate(-45deg); width: 14px; height: 14px; border-radius: 50%; background: var(--info); animation: netblink 2.4s ease-in-out infinite; }
+/* The helper is outside the scroll shell; don't leave it above modal content. */
+body:has(#overlay-root > :is(.scrim, .doc-overlay)) #jarvis-root { display: none; }
 .jarvis-fab.has-note::after { content: ''; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg-base); }
 .jarvis-panel {
   position: fixed; right: 22px; bottom: 90px; z-index: 1060; width: 360px; max-width: calc(100vw - 44px);
@@ -892,15 +894,19 @@ a:hover { text-decoration: underline; }
 }
 @media (max-width: 767px) {
   .shell { flex-direction: column; }
-  .nav { width: 100%; height: 56px; flex-direction: row; border-right: none; border-top: 1px solid var(--border); order: 2; }
+  .nav, .nav.is-collapsed { width: 100%; height: 56px; flex-direction: row; border-right: none; border-top: 1px solid var(--border); order: 2; }
   .nav-logo, .nav-foot { display: none; }
-  .nav-items { flex-direction: row; padding: 6px; justify-content: space-around; }
-  .nav-item { flex-direction: column; gap: 3px; font-size: 9px; padding: 4px 8px; }
-  .nav-item .nav-label { display: block; }
+  .nav-items { flex-direction: row; padding: 6px 56px 6px 6px; }
+  .nav-item { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; font-size: 9px; padding: 4px; }
+  .nav-item .nav-label, .nav.is-collapsed .nav-item .nav-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .nav-item .nav-dot { position: absolute; top: 4px; right: 6px; }
   .nav-item.is-active::before { display: none; }
   .screen { padding: 16px 14px 40px; }
   .topbar { padding: 0 14px; gap: 8px; }
   .topbar-crumb { display: none; }
+  .topbar-right { min-width: 0; gap: 12px; }
+  .topbar-agent, .topbar-agent .nav-label { min-width: 0; }
+  .topbar-agent .nav-label > div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .registry-grid, .hub-cases-row { grid-template-columns: 1fr; }
   .casemap { height: auto; min-height: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .casemap svg.links { display: none; }
@@ -908,12 +914,19 @@ a:hover { text-decoration: underline; }
   .casemap-hud { position: static; align-items: flex-start; margin-bottom: 8px; }
   .casemap-cta { position: sticky; bottom: 8px; }
   .bench-split { flex-direction: column; }
-  .doc-paper { padding: 22px 18px; }
+  .bench-side.is-open { bottom: 56px; max-width: 100%; }
+  .doc-paper { padding: 22px 18px; min-width: 0; }
+  .doc-actions { flex-wrap: wrap; gap: 8px; }
+  .doc-actions .btn { max-width: 100%; height: auto; min-height: 40px; white-space: normal; text-align: center; }
   .comms-panel { width: 100vw; }
-  .jarvis-panel { right: 8px; bottom: 78px; }
-  /* нижняя навигация занимает 56px — поднимаем FAB Джарвисмена над ней */
-  .jarvis-fab { right: 14px; bottom: 68px; }
+  .jarvis-panel { right: 8px; bottom: 64px; max-width: calc(100vw - 16px); }
+  /* Hold a space in the bottom navigation instead of covering learner content. */
+  body:has(.shell .nav) .jarvis-fab { right: 6px; bottom: 6px; width: 44px; height: 44px; transform: none; }
+  body:has(.shell .nav) .jarvis-fab .core { width: 12px; height: 12px; border-radius: 3px; transform: rotate(45deg); }
+  .archive-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .archive-tabs .terminal-tab { min-width: 0; min-height: 44px; padding: 6px 2px; font-size: 11px; letter-spacing: .03em; overflow-wrap: anywhere; }
   .modal { padding: 18px; }
+  .modal-actions { flex-wrap: wrap; }
   .stagebar { overflow-x: auto; }
   .kx-tour-pop { max-width: calc(100vw - 24px); }
 }

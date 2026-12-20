@@ -3689,6 +3689,16 @@ const POLYGON = [
   },
 ];
 
+// IDs are permanent: existing work is still readable, not part of the current course.
+const RETIRED_CASE_IDS = new Set(['case-022', 'case-023', 'case-024', 'case-026']);
+function isRetiredCase(c) {
+  return Boolean(c && (RETIRED_CASE_IDS.has(c.id) || c.visual === 'turtle'));
+}
+function isCampaignCase(c) { return Boolean(c && c.playable && !isRetiredCase(c)); }
+function isRetiredDrill(d) {
+  return Boolean(d && (d.id === 'drill-turtle' || d.visual === 'turtle'));
+}
+
 function caseById(id) { return CASES.find(c => c.id === id); }
 function drillById(id) { return POLYGON.find(d => d.id === id); }
 function rankByRep(rep) {

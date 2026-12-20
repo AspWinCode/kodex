@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import { createServer } from 'node:http';
 import { once } from 'node:events';
 
 test('student isolation and Studio authorization', async () => {
@@ -16,10 +17,21 @@ test('student isolation and Studio authorization', async () => {
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   const secret = 'test-sso-secret';
+  let onSummary;
+  const summaryReceived = new Promise(resolve => { onSummary = resolve; });
+  const lms = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    onSummary(body);
+    res.writeHead(204).end();
+  });
+  lms.listen(0, '127.0.0.1');
+  await once(lms, 'listening');
   const child = spawn(process.execPath, ['services/content-api/server.mjs'], {
     env: { ...process.env, NODE_ENV: 'test', PORT: String(port), KODEX_DATA_DIR: dir,
       SSO_KODEX_SHARED_SECRET: secret, STUDIO_API_TOKEN: 'test-studio-token',
-      LMS_PROGRESS_SYNC_URL: '' },
+      LMS_PROGRESS_SYNC_URL: 'http://127.0.0.1:' + lms.address().port },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {
@@ -43,9 +55,25 @@ test('student isolation and Studio authorization', async () => {
     assert.equal((await request('/api/auth/sso?token=' + token, { redirect: 'manual' })).status, 401);
     const headers = { cookie, 'Content-Type': 'application/json' };
     assert.equal((await request('/api/lms-progress/lp-student-1', {
-      method: 'PUT', headers, body: JSON.stringify({ state: { agent: { credits: 5 } } }),
+      method: 'PUT', headers, body: JSON.stringify({ state: { agent: { credits: 5 }, cases: {
+        'case-001': { status: 'solved' },
+        'case-022': { status: 'solved', code: 'legacy completion' },
+        'case-026': { status: 'active', code: 'legacy draft' },
+      } } }),
     })).status, 200);
-    assert.equal((await request('/api/lms-progress/lp-student-1', { headers })).status, 200);
+    const stored = await request('/api/lms-progress/lp-student-1', { headers });
+    assert.equal(stored.status, 200);
+    assert.equal((await stored.json()).state.cases['case-026'].code, 'legacy draft');
+    let timeout;
+    try {
+      const summary = await Promise.race([summaryReceived, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('expected LMS summary callback')), 2000);
+      })]);
+      assert.equal(summary.cases_total, 53);
+      assert.equal(summary.cases_solved, 1);
+    } finally {
+      clearTimeout(timeout);
+    }
     for (const method of ['GET', 'PUT', 'DELETE']) {
       assert.equal((await request('/api/lms-progress/lp-student-2', { method, headers })).status, 401);
     }
@@ -59,6 +87,8 @@ test('student isolation and Studio authorization', async () => {
     assert.equal((await request('/services/content-api/data/lms-progress.json')).status, 404);
     assert.equal((await request('/api/internal/lms-progress/lp-student-1')).status, 401);
   } finally {
+    lms.closeAllConnections?.();
+    await new Promise(resolve => lms.close(resolve));
     if (child.exitCode === null && child.signalCode === null) {
       child.kill();
       await once(child, 'exit').catch(() => {});
