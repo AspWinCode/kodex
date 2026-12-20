@@ -1,0 +1,40 @@
+.investigation-entry, .investigation-context {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  min-width:0;
+  overflow-wrap:anywhere;
+  border-color:var(--accent-border);
+}
+.investigation-entry > div, .investigation-context > div { flex:1 1 270px; min-width:0; }
+.investigation-entry h2, .investigation-context p, .investigation-entry p { margin:6px 0 0; }
+.investigation-context { margin-bottom:16px; }
+.investigation-context .section-title { margin-bottom:6px; }
+.investigation-board { display:grid; gap:16px; max-width:1100px; margin-inline:auto; min-width:0; }
+.investigation-intro h1, .investigation-final h2 { margin:8px 0 14px; }
+.investigation-intro p { margin:0 0 10px; }
+.investigation-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.investigation-chapters {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, 240px),1fr));
+  gap:12px;
+  padding:0;
+  margin:0;
+  list-style:none;
+}
+.investigation-chapter { display:grid; align-content:start; justify-items:start; gap:10px; min-width:0; overflow-wrap:anywhere; }
+.investigation-chapter.is-confirmed { border-color:var(--accent-border); }
+.investigation-chapter h2 { margin:0; }
+.investigation-final form { display:grid; justify-items:start; gap:12px; }
+.investigation-final fieldset { display:grid; gap:7px; width:100%; min-width:0; border:1px solid var(--accent-border); border-radius:8px; padding:10px 12px; }
+.investigation-final legend { padding-inline:4px; font-weight:600; }
+.investigation-final label { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:8px; cursor:pointer; padding:6px 2px; }
+.investigation-final input { accent-color:var(--accent); margin:4px 0 0; }
+.investigation-final [role=status] { margin:0; color:var(--warning); }
+.investigation-final [role=status]:empty { display:none; }
+@media (max-width:480px) {
+  .investigation-context, .investigation-entry, .investigation-intro, .investigation-final, .investigation-chapter { padding:12px; }
+  .investigation-actions .btn { white-space:normal; }
+}

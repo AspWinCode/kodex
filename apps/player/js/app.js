@@ -45,7 +45,7 @@ function renderShell(route) {
     ['/polygon', 'polygon', 'Полигон'],
   ];
   const activeNav = (path) => {
-    if (route.name === 'hub' && path === '/hub') return true;
+    if (['hub', 'investigation'].includes(route.name) && path === '/hub') return true;
     if ((route.name === 'registry' || route.name === 'archive') && path === '/registry') return true;
     if (route.name === 'terminal' && path.startsWith('/terminal')) return true;
     if (route.name === 'polygon' && path === '/polygon') return true;
@@ -93,6 +93,7 @@ function renderTopbar(route) {
   route = route || currentRoute();
   let crumb = 'KODEX OS';
   if (route.name === 'hub') crumb += ' / <b>ОПЕРАТИВНЫЙ ЦЕНТР</b>';
+  else if (route.name === 'investigation') crumb += ' / <b>ДОСКА РАССЛЕДОВАНИЯ</b>';
   else if (route.name === 'registry') crumb += ' / <b>КАРТОТЕКА</b>';
   else if (route.name === 'terminal') crumb += ' / <b>ЛИЧНЫЙ ТЕРМИНАЛ</b>';
   else if (route.name === 'polygon') crumb += ' / <b>ПОЛИГОН</b>';
@@ -155,6 +156,7 @@ function currentRoute() {
   const p = path.split('/').filter(Boolean);
 
   if (p[0] === 'onboarding') return { name: 'onboarding' };
+  if (p[0] === 'investigation') return { name: 'investigation' };
   if (p[0] === 'registry') return { name: 'registry' };
   if (p[0] === 'terminal') return { name: 'terminal', tab: p[1] || 'dossier' };
   if (p[0] === 'polygon' && p[1]) return { name: 'drill', drillId: p[1], from: q.from };
@@ -199,6 +201,7 @@ function route() {
   const screen = renderShell(r);
   switch (r.name) {
     case 'hub': renderHub(screen); break;
+    case 'investigation': renderInvestigation(screen); break;
     case 'registry': renderRegistry(screen); break;
     case 'terminal': renderTerminal(screen, r.tab); break;
     case 'polygon': renderPolygon(screen, r.from); break;
