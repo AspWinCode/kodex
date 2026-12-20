@@ -1,7 +1,7 @@
 // Run: npm install --no-save --package-lock=false playwright && npx playwright install chromium
 // Optional system browser: PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium node scripts/layout-test.mjs
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -145,12 +145,12 @@ test('investigation board withholds clues and saves the proven verdict', async (
           ...(Object.hasOwn(proofValues,id) ? { storyProof: { revision:'exhibition-2', value:proofValues[id] } } : {}),
         }]));
         localStorage.setItem('kodex-player-v1', JSON.stringify({
-          loggedIn: true, onboarded: true, tourDone: true, storyCases,
+          loggedIn: true, onboarded: true, tourDone: true, investigationStarted:true, storyCases,
           cases:{ [ids[0]]:{status:'solved', code:'print("Старое решение")', studied:[], solves:1} },
         }));
       }, { allSolved, ids, proofValues });
       await page.goto(origin + '/apps/player/#/hub', { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: 'Доска расследования' }).click();
+      await page.getByRole('button', { name: allSolved ? 'К финалу расследования' : 'Доска расследования', exact:true }).click();
       await page.locator('.investigation-board').getByRole('heading', { name: 'Дело о пропавшем финале', level: 1 }).waitFor();
       assert.equal(await page.locator('.investigation-chapters > li').count(), 8);
       await assertNoPageOverflow(page);
@@ -158,11 +158,9 @@ test('investigation board withholds clues and saves the proven verdict', async (
         assert.match(await page.locator('.investigation-board').innerText(), /0 из 8 улик/i);
         assert.doesNotMatch(await page.locator('.investigation-board').innerText(), /Марина|З-31/);
         assert.equal(await page.locator('#investigation-report').count(), 0);
-        await page.getByRole('button', { name: 'Открыть следующую практику' }).click();
-        await page.getByRole('button', { name: 'Сразу к заданию' }).click();
+        await page.getByRole('button', { name: 'Продолжить расследование' }).click();
         await page.getByRole('button', { name: 'Черновой прогон' }).waitFor();
         assert.match(await page.locator('.investigation-context').innerText(), /Глава 1 · Практика 2\/18/i);
-        await page.locator('.story-scene summary').click();
         await page.getByText('Дежурный переслал короткое', { exact: false }).waitFor();
         await assertNoPageOverflow(page);
         await page.locator('.story-fixture summary').click();
@@ -195,7 +193,7 @@ test('a passed checkpoint feeds the board, but an archived completion does not',
       storyCases['case-b15'] = { status: 'active', stage: 'bench', attempts: 8, tries: 0, code: '# проверка интерфейса',
         studied: [], hintsUsed: [], cooldownUntil: 0 };
       localStorage.setItem('kodex-player-v1', JSON.stringify({
-        loggedIn:true, onboarded:true, tourDone:true, storyCases,
+        loggedIn:true, onboarded:true, tourDone:true, investigationStarted:true, storyCases,
         cases:{ 'case-b15': { status:'solved', stage:'report', code:'# архивное решение', solvedAt:'2026-01-01', tries:2 } },
       }));
     });
@@ -212,10 +210,9 @@ test('a passed checkpoint feeds the board, but an archived completion does not',
     });
     await page.goto(origin + '/apps/player/#/investigation', { waitUntil: 'domcontentloaded' });
     await page.getByText('Архив выставки · 0 из 8 улик').waitFor();
-    await page.getByRole('button', { name:'Продолжить практику' }).click();
+    await page.getByRole('button', { name:'Продолжить расследование' }).click();
     await page.getByRole('button', { name:'Отправить на проверку' }).click();
     await page.getByText('Улика из вашего кода', { exact:true }).waitFor();
-    await page.getByRole('button', { name:'Завершить практику' }).click();
     await page.getByRole('region', { name:'Что изменилось в деле' })
       .getByText('На доску уходит проверенный счётчик.', { exact:false }).waitFor();
     await page.getByRole('button', { name:'Открыть доску' }).click();
@@ -230,24 +227,123 @@ test('a passed checkpoint feeds the board, but an archived completion does not',
   } finally { await page.close(); }
 });
 
-test('the first practice shows its scene separately from the coding instruction on mobile', async () => {
+test('a learner opens the prologue, sees the full first scene, retries, and moves straight to scene two', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
   try {
     await page.addInitScript(() => {
       if (!localStorage.getItem('kodex-player-v1')) {
-        localStorage.setItem('kodex-player-v1', JSON.stringify({ loggedIn:true, onboarded:true, tourDone:true }));
+        localStorage.setItem('kodex-player-v1', JSON.stringify({ loggedIn:true, onboarded:true }));
       }
     });
-    await page.goto(origin + '/apps/player/#/investigation', { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name:'Открыть следующую практику' }).click();
-    await page.getByRole('dialog').getByText('На экране финала три пустых места.').waitFor();
-    await page.getByRole('button', { name:'Взять в работу' }).click();
-    await page.locator('#brief-feed').getByText('Павел, дежурный техник', { exact:false }).waitFor();
-    await page.locator('#brief-feed').getByText('Напечатайте ровно одну строку', { exact:false }).waitFor();
-    await page.getByRole('button', { name:'Сразу к заданию' }).click();
-    await page.locator('#task-full').getByText('Напечатайте ровно одну строку', { exact:false }).waitFor();
-    await page.locator('.story-scene summary').click();
-    await page.locator('.story-scene').getByText('Павел, дежурный техник', { exact:false }).waitFor();
+    let requests = 0;
+    await page.route('**/api/run', async route => {
+      requests++;
+      // Only run our fixed smoke-test snippets, not arbitrary submitted code.
+      const body = route.request().postDataJSON();
+      const code = requests === 1 ? 'print("неверная строка")' : 'print("Проверка каталога")';
+      assert.equal(body.code.trim(), code);
+      const run = spawnSync('python3', ['services/python-runner/harness.py'], {
+        cwd, encoding:'utf8', input:JSON.stringify({ ...body, code }), timeout:5000,
+      });
+      assert.equal(run.status, 0, run.stderr);
+      const result = JSON.parse(run.stdout.trim().split('\n').at(-1));
+      await route.fulfill({ json:result });
+    });
+    await page.goto(origin + '/apps/player/#/hub', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name:'Открыть расследование' }).click();
+    await page.locator('.investigation-prologue').getByRole('heading', { name:'Дело о пропавшем финале' }).waitFor();
+    assert.match(await page.locator('.investigation-prologue').innerText(), /На месте трёх ученических проектов пустые ячейки/);
+    assert.equal(await page.locator('.story-scene').count(), 0);
     await assertNoPageOverflow(page);
+    await page.getByRole('button', { name:'Начать расследование' }).click();
+    await page.getByRole('heading', { name:'Первая строка сводки' }).waitFor();
+    await page.locator('.story-scene').getByText('Павел, дежурный техник', { exact:false }).waitFor();
+    assert.match(await page.locator('#task-full').innerText(), /Напечатайте ровно одну строку/);
+    await assertNoPageOverflow(page);
+    const enterCode = async code => {
+      const field = page.locator('.CodeMirror textarea');
+      await field.press('Control+a');
+      await page.keyboard.insertText(code);
+    };
+    await enterCode('print("неверная строка")');
+    await page.getByRole('button', { name:'Отправить на проверку' }).click();
+    await page.getByRole('button', { name:'Вернуться на верстак' }).click();
+    await page.getByRole('heading', { name:'Первая строка сводки' }).waitFor();
+    await enterCode('print("Проверка каталога")');
+    await page.getByRole('button', { name:'Отправить на проверку' }).click();
+    await page.getByRole('region', { name:'Что изменилось в деле' })
+      .getByText('Штаб принял сводку.', { exact:false }).waitFor();
+    await page.getByRole('button', { name:'Следующая сцена' }).click();
+    await page.getByRole('heading', { name:'Зал проверки' }).waitFor();
+    await page.getByText('Дежурный переслал короткое', { exact:false }).waitFor();
+    assert.match(await page.locator('.story-scene').innerText(), /Сцена 2 из 53/i);
+    await page.reload();
+    await page.getByRole('heading', { name:'Зал проверки' }).waitFor();
+    assert.equal(requests, 2);
+    const state = await page.evaluate(() => JSON.parse(localStorage.getItem('kodex-player-v1')));
+    assert.equal(state.investigationStarted, true);
+    assert.equal(state.storyCases['case-a01'].status, 'solved');
+    assert.equal(state.storyCases['case-a01'].attempts, 7);
+  } finally { await page.close(); }
+});
+
+test('prologue preserves an existing draft and is available again from the board', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 }, reducedMotion: 'reduce' });
+  try {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('kodex-player-v1')) {
+        localStorage.setItem('kodex-player-v1', JSON.stringify({ loggedIn:true, onboarded:true,
+          storyCases:{ 'case-a01':{status:'active',stage:'bench',studied:[], code:'# мой незаконченный код',attempts:5} } }));
+      }
+    });
+    await page.goto(origin + '/apps/player/#/case/case-a01/bench', { waitUntil:'domcontentloaded' });
+    await page.getByText('Ваши решения и черновики на месте.', { exact:false }).waitFor();
+    await page.getByRole('button', { name:'Продолжить расследование' }).click();
+    await page.getByRole('heading', { name:'Первая строка сводки' }).waitFor();
+    await page.locator('.CodeMirror').getByText('# мой незаконченный код').waitFor();
+    await page.getByRole('button', { name:'Доска расследования' }).click();
+    await page.getByRole('button', { name:'Перечитать пролог' }).click();
+    await page.getByRole('button', { name:'Продолжить расследование' }).click();
+    await page.locator('.CodeMirror').getByText('# мой незаконченный код').waitFor();
+    await assertNoPageOverflow(page);
+    const state = await page.evaluate(() => JSON.parse(localStorage.getItem('kodex-player-v1')));
+    assert.equal(state.storyCases['case-a01'].attempts, 5);
+  } finally { await page.close(); }
+});
+
+test('the 53 scenes form a single click-through campaign ending at the verdict', { timeout:90000 }, async () => {
+  const page = await browser.newPage({ viewport:{ width:1366, height:900 }, reducedMotion:'reduce' });
+  try {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('kodex-player-v1')) {
+        localStorage.setItem('kodex-player-v1', JSON.stringify({ loggedIn:true, onboarded:true }));
+      }
+    });
+    let requests = 0;
+    // Drive the real player through every screen. Python correctness is separate
+    // from this navigation test; mirror a successful runner response and proof.
+    await page.route('**/api/run', async route => {
+      const { fnName, evidence } = route.request().postDataJSON();
+      requests++;
+      await route.fulfill({ json:{ compileError:null, lastResult:fnName ? evidence.at(-1).tests[0].expect : null,
+        results:evidence.map(e => ({ evidenceId:e.id, pass:true })) } });
+    });
+    await page.goto(origin + '/apps/player/#/investigation', { waitUntil:'domcontentloaded' });
+    await page.getByRole('button', { name:'Начать расследование' }).click();
+    for (let n = 1; n <= 53; n++) {
+      await page.locator('.story-scene').getByText(`Сцена ${n} из 53`, { exact:true }).waitFor();
+      await page.getByRole('button', { name:'Отправить на проверку' }).click();
+      await page.getByRole('region', { name:'Что изменилось в деле' }).waitFor();
+      if (n < 53) await page.getByRole('button', { name:'Следующая сцена' }).click();
+    }
+    await page.getByLabel('График по вашему решению').locator('svg').waitFor();
+    await page.getByRole('button', { name:'Собрать финальный отчёт' }).click();
+    await page.getByText('Архив выставки · 8 из 8 улик').waitFor();
+    await page.getByRole('radio', { name:'Марина, куратор' }).check();
+    await page.getByRole('radio', { name:'Три карточки из В-17 перевели в черновики' }).check();
+    await page.getByRole('radio', { name:'В заявке З-31 до переноса зафиксировали перепутанных авторов' }).check();
+    await page.getByRole('button', { name:'Проверить версию' }).click();
+    await page.getByRole('heading', { name:'Тайна раскрыта' }).waitFor();
+    assert.equal(requests, 53);
   } finally { await page.close(); }
 });

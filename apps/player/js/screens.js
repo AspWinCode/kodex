@@ -137,7 +137,7 @@ function renderOnboarding(root) {
           <div class="kx-welcome-line">Досье создано.</div>
           <div class="kx-welcome-line">Добро пожаловать, агент <span class="kx-name" id="kx-name-out"></span>.</div>
           <div class="kx-welcome-line">Первое дело уже лежит на вашем столе.</div>
-          <div class="kx-btn-row kx-fast"><button class="btn btn-primary btn-l" id="kx-enter">Открыть дело №001</button></div>
+          <div class="kx-btn-row kx-fast"><button class="btn btn-primary btn-l" id="kx-enter">К расследованию</button></div>
         </div>
       </div>
     </div>
@@ -221,7 +221,8 @@ function renderOnboarding(root) {
       cleanupRain && cleanupRain();
       S.onboarded = true; save();
       const first = nextPlayableCase();
-      if (first) beginPlayableCase(first.id, 'story');
+      if (first?.storyScene) go('/investigation/prologue');
+      else if (first) beginPlayableCase(first.id, 'story');
       else go('/hub');
     }, 1100);
   };
@@ -239,7 +240,9 @@ function renderHub(root) {
   const curMod = currentModule();
 
   let mainBlock;
-  if (act.length) {
+  if (act[0]?.storyScene || nx?.storyScene || (!act.length && !nx)) {
+    mainBlock = ""; // единая точка входа для сюжетной кампании
+  } else if (act.length) {
     const c = act[0];
     const cs = caseState(c.id);
     const done = evidenceProgress(c, cs);
@@ -339,6 +342,7 @@ function renderHub(root) {
     </div>
   </div>`;
   bindCommon(root);
+  root.querySelector('#hub-investigation-continue')?.addEventListener('click', openInvestigationStep);
 }
 
 function msgItemHTML(m) {
@@ -901,6 +905,7 @@ function renderCaseIntro(root, caseId, agentName, onComplete) {
 function beginPlayableCase(id, mode) {
   const c = caseById(id);
   if (!c || caseStatus(c) !== 'available') return;
+  if (c.storyScene && !S.investigationStarted) { go('/investigation/prologue'); return; }
   takeCase(id);
   if (mode === 'fast') {
     // Не выдаём отметок «изучено» и не закрываем доступ к брифингу.
@@ -923,7 +928,10 @@ function openCaseModal(id) {
   const cur = CURATORS[c.curator];
   let action = '';
   const prereq = casePrereq(c);
-  if (st === 'available') {
+  if (st === 'available' && c.storyScene) {
+    action = `<button class="btn btn-primary btn-l" data-x="fast">${S.investigationStarted ? 'Открыть сцену' : 'К прологу расследования'}</button>`;
+  }
+  else if (st === 'available') {
     const first = playableSequence()[0]?.id === id;
     action = first
       ? '<button class="btn btn-primary btn-l" data-x="take">Взять в работу</button>'
@@ -1149,12 +1157,19 @@ function renderBench(root, c) {
   const cs = caseState(c.id);
   cs.stage = 'bench'; save();
   if (cs.code == null) cs.code = c.starter;
+  const sequence = c.storyScene ? playableSequence() : [];
+  const sceneIndex = sequence.findIndex(item => item.id === c.id);
 
   root.innerHTML = `
   <div class="bench">
     <div class="bench-top">
       <div class="bench-task open" id="task-box" style="cursor:default">
-        ${c.storyScene ? `<details class="story-scene"><summary>Сюжет · ${esc(c.storyScene.hook)}</summary><p class="body-s">${esc(c.storyScene.brief)}</p></details>` : ''}
+        ${c.storyScene ? `<section class="story-scene" aria-labelledby="story-scene-title">
+          <div class="section-title">Сцена ${sceneIndex + 1} из ${sequence.length}</div>
+          <h1 class="heading-m" id="story-scene-title" tabindex="-1">${esc(c.title)}</h1>
+          <p><strong>${esc(c.storyScene.hook)}</strong></p>
+          <p>${esc(c.storyScene.brief)}</p>
+        </section>` : ''}
         <span class="mono-s" style="color:var(--accent)">ЗАДАЧА //</span> <span id="task-short">${esc(c.goal)}</span>
         <div class="full" id="task-full" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.task)}</div>
         <div class="body-s" style="margin-top:8px">${c.fnName
@@ -1361,6 +1376,15 @@ function renderCheck(root, c, autorun) {
     // Runner — самый критичный по безопасности компонент платформы.
     const evidence = c.storyRevision ? storyTestEvidence(c) : c.evidence;
     const response = await runOnServer(cs.code || '', c.fnName, evidence);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const restoreIfLeft = () => {
+      if (actions.isConnected) return false;
+      cs.attempts = Math.min(MAX_ATTEMPTS, cs.attempts + 1);
+      cs.tries = Math.max(0, cs.tries - 1);
+      save();
+      return true;
+    };
+    if (restoreIfLeft()) return;
 
     if (response.runnerError || response.compileError) {
       // решение не запустилось (сбой сервера или ошибка в коде) — попытку возвращаем
@@ -1384,6 +1408,7 @@ function renderCheck(root, c, autorun) {
 
     let i = 0;
     function step() {
+      if (restoreIfLeft()) return;
       if (i > 0) {
         const prev = rows[i - 1], res = results[i - 1];
         prev.className = 'check-row ' + (res.pass ? 'pass' : 'fail');
@@ -1395,9 +1420,9 @@ function renderCheck(root, c, autorun) {
       row.className = 'check-row running';
       row.querySelector('.check-row-status').innerHTML = `<span class="spinner"></span> сверка…`;
       i++;
-      setTimeout(step, 550);
+      setTimeout(step, reduced ? 0 : 550);
     }
-    setTimeout(step, 400);
+    setTimeout(step, reduced ? 0 : 400);
 
     function finish() {
       const failed = results.map((r, idx) => ({ r, ev: c.evidence[idx] })).filter(x => !x.r.pass);
@@ -1419,20 +1444,23 @@ function renderCheck(root, c, autorun) {
         cs.attempts = Math.min(MAX_ATTEMPTS, cs.attempts + 1); save();
         root.querySelector('#chk-att').innerHTML = attemptsDots(cs.attempts, MAX_ATTEMPTS);
         logGameEvent('task.check_passed', { caseId: c.id, attemptsLeft: cs.attempts, tries: cs.tries });
+        // Save the result and streak before showing the story continuation.
+        cs.maxFailStreak = Math.max(cs.maxFailStreak || 0, cs.failStreak || 0);
+        cs.failStreak = 0;
+        if (c.storyScene && c.visual === 'chart' && isChartPreview(response.lastResult)) cs.storyChart = response.lastResult;
+        save();
+        if (c.storyScene) {
+          if (actions.isConnected && currentRoute().stage === 'check') go(`/case/${c.id}/report`);
+          return;
+        }
         sfx('success'); toast('success', 'Все улики подтверждены', 'Дело готово к закрытию, агент.');
         if (c.visual === 'turtle') {
           root.querySelector('#check-detail').innerHTML = `<div class="check-detail"><div class="mono-s t3" style="margin-bottom:8px">Рисунок по данным решения:</div>${renderTurtlePath(response.lastResult)}</div>`;
         } else if (c.visual === 'chart') {
           root.querySelector('#check-detail').innerHTML = `<div class="check-detail">${renderChartSpec(response.lastResult)}</div>`;
         }
-        if (c.storyCheckpoint) root.querySelector('#check-detail').insertAdjacentHTML('beforeend',
-          `<div class="check-detail"><strong>Улика из вашего кода</strong><pre class="story-result">${esc(storyOutcomeLabel(captured))}</pre></div>`);
-        actions.innerHTML = `<button class="btn btn-primary btn-l btn-pulse" data-go="/case/${c.id}/report">${c.storyRevision ? 'Завершить практику' : 'Перейти к отчёту'}</button>`;
+        actions.innerHTML = `<button class="btn btn-primary btn-l btn-pulse" data-go="/case/${c.id}/report">Перейти к отчёту</button>`;
         bindCommon(actions);
-        // maxFailStreak сохраняет пик до сброса — иначе к моменту solveCase()
-        // (после перехода в отчёт) failStreak уже обнулён и «Не сдаюсь» не сработает.
-        cs.maxFailStreak = Math.max(cs.maxFailStreak || 0, cs.failStreak || 0);
-        cs.failStreak = 0; save();
         return;
       }
 
@@ -1534,13 +1562,18 @@ function renderReport(root, c) {
     const chapterEnd = chapter?.done && chapter.cases.at(-1)?.id === c.id;
 
     inner.innerHTML = `
-      <div class="mono-s t3">ПРИКАЗ ПО АГЕНТСТВУ // ${esc(c.num)}</div>
-      <div class="display-l">${unfinished ? (already ? 'Итог дела' : 'Награды агента') : 'Кампания завершена'}</div>
-      ${unfinished ? '' : '<p class="t2">Все дела учебной программы раскрыты. Можно вернуться к пройденным делам или потренироваться на Полигоне.</p>'}
+      <div class="mono-s t3">${c.storyScene ? 'РАССЛЕДОВАНИЕ · РЕШЕНИЕ ПРИНЯТО' : 'ПРИКАЗ ПО АГЕНТСТВУ'} // ${esc(c.num)}</div>
+      <h1 class="display-l" id="practice-result-title" tabindex="-1">${c.storyScene ? esc(unfinished ? c.title : 'Пора собрать версию') : unfinished ? (already ? 'Итог дела' : 'Награды агента') : 'Кампания завершена'}</h1>
+      ${unfinished || c.storyScene ? '' : '<p class="t2">Все дела учебной программы раскрыты. Можно вернуться к пройденным делам или потренироваться на Полигоне.</p>'}
       ${c.storyScene ? `<section class="card story-aftermath" aria-label="Что изменилось в деле">
         <div class="section-title">Что изменилось в деле</div><p>${esc(c.storyScene.after)}</p>
       </section>` : ''}
-      ${chapterEnd ? `<div class="card investigation-context"><div><div class="section-title">Глава ${chapter.number} закрыта · новая улика</div><p class="body-s t2">${esc(chapter.clue)}</p>${chapter.output === undefined ? "" : `<pre class="story-result">${esc(storyOutcomeLabel(chapter.output))}</pre>`}</div><button class="btn btn-secondary btn-s" data-go="/investigation">${unfinished ? "Открыть доску" : "Собрать финальный отчёт"}</button></div>` : ""}
+      ${chapterEnd ? `<div class="card investigation-context"><div><div class="section-title">Глава ${chapter.number} закрыта · новая улика</div><p class="body-s t2">${esc(chapter.clue)}</p>${chapter.output === undefined ? "" : `<div class="body-s t3">Улика из вашего кода</div><pre class="story-result">${esc(storyOutcomeLabel(chapter.output))}</pre>`}</div>${unfinished ? '<button class="btn btn-secondary btn-s" data-go="/investigation">Открыть доску</button>' : ''}</div>` : ""}
+      ${c.storyScene && isChartPreview(cs.storyChart) ? `<div class="card story-chart" aria-label="График по вашему решению">${renderChartSpec(cs.storyChart)}</div>` : ''}
+      ${c.storyScene ? `<div class="investigation-actions report-story-actions">
+        ${unfinished?.storyScene ? '<button class="btn btn-primary btn-l" id="next-case">Следующая сцена</button>' : '<button class="btn btn-primary btn-l" data-go="/investigation?final=1">Собрать финальный отчёт</button>'}
+        <button class="btn btn-ghost" data-go="/hub">В оперативный центр</button>
+      </div>` : ''}
       <div style="display:flex;flex-direction:column;gap:12px">
         <div class="card reward-card" style="animation-delay:.1s"><span style="font-size:24px">🪙</span>
           <div><div class="heading-s">Кредиты</div><div class="body-s t3">за раскрытие дела</div></div>
@@ -1552,18 +1585,20 @@ function renderReport(root, c) {
           <div><div class="heading-s">Точность</div><div class="body-s t3">отправок на проверку</div></div>
           <span class="reward-num">${cs.tries}</span></div>
       </div>
+      ${promoted && c.storyScene ? `<p class="body-s">Новое звание: <b>${esc(rankAfter.name)}</b></p>` : ''}
       ${!rewarded ? '<p class="body-s t2">Награды уже учтены за прежнее решение. Результат новой практики сохранён.</p>' : ''}
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        ${next ? '<button class="btn btn-primary btn-l" id="next-case">Следующее дело</button>'
+      <div class="investigation-actions">
+        ${c.storyScene ? '' : `${next ? '<button class="btn btn-primary btn-l" id="next-case">Следующее дело</button>'
           : unfinished ? `<button class="btn btn-primary btn-l" data-go="/case/${unfinished.id}/${stageRoute(caseState(unfinished.id))}">Продолжить дело</button>` : ''}
-        <button class="btn ${unfinished ? 'btn-secondary' : 'btn-primary btn-l'}" data-go="/hub">В оперативный центр</button>
+        <button class="btn ${unfinished ? 'btn-secondary' : 'btn-primary btn-l'}" data-go="/hub">В оперативный центр</button>`}
         <button class="btn btn-ghost" data-go="/archive/${c.id}">Пересмотреть дело</button>
       </div>`;
     bindCommon(inner);
     const nextButton = inner.querySelector('#next-case');
-    if (nextButton) nextButton.onclick = () => beginPlayableCase(next.id, 'brief');
+    if (nextButton) nextButton.onclick = c.storyScene ? openInvestigationStep : () => beginPlayableCase(next.id, 'brief');
+    if (c.storyScene) inner.querySelector('#practice-result-title').focus({ preventScroll: true });
 
-    if (promoted) {
+    if (promoted && !c.storyScene) {
       setTimeout(() => {
         if (!inner.isConnected) return;
         const m = openModal(`<div class="event-modal">

@@ -107,15 +107,75 @@ function investigationReportValid(answers) {
     answers.why === 'authors' && proof.signed?.[1] === 'Z-31';
 }
 
+function currentInvestigationCase() {
+  const available = activeCases()[0] || nextPlayableCase();
+  return available?.storyScene ? available : null;
+}
+
+function openInvestigationStep() {
+  const c = currentInvestigationCase();
+  if (!S.investigationStarted) { go('/investigation/prologue'); return; }
+  if (!c) { go('/investigation'); return; }
+  if (caseStatus(c) === CASE_STATE.ACTIVE) {
+    const cs = caseState(c.id);
+    // Resume the student's draft instead of sending them back through the map.
+    go(`/case/${c.id}/${['check', 'report'].includes(cs.stage) ? cs.stage : 'bench'}`);
+  } else beginPlayableCase(c.id, 'fast');
+}
+
 function investigationCard() {
   const chapters = investigationProgress();
   const found = chapters.filter(c => c.done).length;
-  return `<section class="card investigation-entry" aria-labelledby="investigation-home-title">
+  const next = currentInvestigationCase();
+  const finished = found === chapters.length;
+  return `<section class="card investigation-entry investigation-feature" aria-labelledby="investigation-home-title">
     <div><div class="section-title">Сквозное расследование · ${found}/${chapters.length} улик</div>
-      <h2 class="display-m" id="investigation-home-title">${esc(INVESTIGATION_TITLE)}</h2>
-      <p class="body-s t2">${found === chapters.length ? 'Сведите найденные улики в финальный отчёт.' : 'Три работы исчезли из каталога. Кто изменил их статус и зачем?'}</p></div>
-    <button class="btn btn-secondary btn-s" data-go="/investigation">Доска расследования</button>
+      <h2 class="display-l" id="investigation-home-title">${esc(INVESTIGATION_TITLE)}</h2>
+      <p class="t2">${finished ? 'Сведите найденные улики в финальный отчёт.' : 'Три проекта исчезли из каталога перед финалом. Выясните, что с ними произошло.'}</p>
+      ${S.investigationStarted && next ? `<p class="body-s t3">Следующая сцена: ${esc(next.title)}</p>` : ''}
+      <div class="investigation-actions">
+        ${!S.investigationStarted ? '<button class="btn btn-primary btn-l" data-go="/investigation/prologue">Открыть расследование</button>'
+          : next ? '<button class="btn btn-primary btn-l" id="hub-investigation-continue">Продолжить расследование</button>'
+          : '<button class="btn btn-primary btn-l" data-go="/investigation">К финалу расследования</button>'}
+        ${S.investigationStarted && next ? '<button class="btn btn-secondary" data-go="/investigation">Доска расследования</button>' : ''}
+      </div>
+    </div>
   </section>`;
+}
+
+function renderInvestigationPrologue(root) {
+  const started = Boolean(S.investigationStarted);
+  const next = currentInvestigationCase();
+  const pastWork = Object.values(S.storyCases || {}).some(c => c.status === 'active' || c.status === 'solved');
+  root.innerHTML = `<article class="card investigation-prologue" aria-labelledby="prologue-title">
+    <header>
+      <p class="section-title">Сквозное расследование · Пролог</p>
+      <h1 class="display-l" id="prologue-title" tabindex="-1">${esc(INVESTIGATION_TITLE)}</h1>
+      <p class="t3">Выставочный зал. До финального показа остался час.</p>
+    </header>
+    <div class="prologue-story">
+      <p>Павел, дежурный техник, проверяет большой экран перед открытием дверей. На месте трёх ученических проектов пустые ячейки. Ещё недавно карточки были на экране. Теперь никто не знает, куда исчезли работы и можно ли успеть вернуть их к показу.</p>
+      <p>Лера, волонтёр, просит не трогать экран до проверки. Марина, куратор выставки, собирает ведомости и журналы. У всех разные объяснения: ошибка на экране, перестановка в программе или чьё-то действие. Пока доказательств нет.</p>
+      <blockquote>«Агент, начните со снимков каталога. Не ищите виновного, пока не выясните, что изменилось». <span class="t3">Виктор Кодэкс</span></blockquote>
+    </div>
+    <section class="prologue-mission" aria-label="Ваша задача">
+      <h2 class="heading-s">Ваша задача</h2>
+      <p>Вы расследуете дело с помощью Python. В каждой сцене читайте, что произошло, и проверяйте очередную зацепку кодом. В конце восьми глав надо объяснить, что случилось с работами, кто это подтвердил и зачем.</p>
+    </section>
+    ${!started && pastWork ? '<p class="body-s t3">Ваши решения и черновики на месте. После пролога вернётесь к текущему шагу.</p>' : ''}
+    <div class="investigation-actions">
+      <button class="btn btn-primary btn-l" id="investigation-enter">${!next ? 'К финалу расследования' : started || pastWork ? 'Продолжить расследование' : 'Начать расследование'}</button>
+      ${started ? '<button class="btn btn-secondary" data-go="/investigation">Доска расследования</button>' : ''}
+      <button class="btn btn-ghost" data-go="/hub">В оперативный центр</button>
+    </div>
+  </article>`;
+  bindCommon(root);
+  root.querySelector('#investigation-enter').onclick = () => {
+    S.investigationStarted = true;
+    save();
+    openInvestigationStep();
+  };
+  root.querySelector('#prologue-title').focus({ preventScroll: true });
 }
 
 function renderInvestigationContext(root, c) {
@@ -139,7 +199,7 @@ function renderInvestigation(root) {
   const progress = investigationProgress();
   const ready = investigationReportReady(progress);
   const completed = ready && investigationReportValid(S.investigationComputedReport);
-  const next = activeCases()[0] || nextPlayableCase();
+  const next = currentInvestigationCase();
   root.innerHTML = `<section class="investigation-board" aria-labelledby="investigation-title">
     <header class="card investigation-intro">
       <div class="section-title">Архив выставки · ${progress.filter(row => row.done).length} из ${progress.length} улик</div>
@@ -147,9 +207,8 @@ function renderInvestigation(root) {
       <p class="t2">${esc(INVESTIGATION_OPENING)}</p>
       <p class="body-s t2">Работайте с данными выставки. Контрольная практика каждой главы сохраняет результат вашего кода как улику. Следующие главы используют эти результаты.</p>
       <div class="investigation-actions">
-        ${next ? (caseStatus(next) === CASE_STATE.ACTIVE ?
-          `<button class="btn btn-primary" data-go="/case/${esc(next.id)}/${esc(stageRoute(caseState(next.id)))}">Продолжить практику</button>` :
-          `<button class="btn btn-primary" data-case="${esc(next.id)}">Открыть следующую практику</button>`) : ''}
+        ${next ? '<button class="btn btn-primary" id="board-investigation-continue">Продолжить расследование</button>' : ''}
+        <button class="btn btn-secondary" data-go="/investigation/prologue">Перечитать пролог</button>
         <button class="btn btn-ghost btn-s" data-go="/hub">В оперативный центр</button>
       </div>
       ${Object.values(S.cases || {}).some(c => !c.storyRevision && c.status === 'solved') ? '<p class="body-s t2">Решения и награды из прежней программы сохранены. Новые улики нужно получить на данных выставки. <a href="#/terminal/stats">Работы из прежней программы →</a></p>' : ''}
@@ -180,6 +239,7 @@ function renderInvestigation(root) {
     </section>
   </section>`;
   bindCommon(root);
+  root.querySelector('#board-investigation-continue')?.addEventListener('click', openInvestigationStep);
   root.querySelector('#investigation-report')?.addEventListener('submit', event => {
     event.preventDefault();
     const answers = Object.fromEntries(new FormData(event.currentTarget));

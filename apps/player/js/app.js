@@ -93,7 +93,7 @@ function renderTopbar(route) {
   route = route || currentRoute();
   let crumb = 'KODEX OS';
   if (route.name === 'hub') crumb += ' / <b>ОПЕРАТИВНЫЙ ЦЕНТР</b>';
-  else if (route.name === 'investigation') crumb += ' / <b>ДОСКА РАССЛЕДОВАНИЯ</b>';
+  else if (route.name === 'investigation') crumb += route.prologue || !S.investigationStarted ? ' / <b>ПРОЛОГ</b>' : ' / <b>ДОСКА РАССЛЕДОВАНИЯ</b>';
   else if (route.name === 'registry') crumb += ' / <b>КАРТОТЕКА</b>';
   else if (route.name === 'terminal') crumb += ' / <b>ЛИЧНЫЙ ТЕРМИНАЛ</b>';
   else if (route.name === 'polygon') crumb += ' / <b>ПОЛИГОН</b>';
@@ -156,7 +156,7 @@ function currentRoute() {
   const p = path.split('/').filter(Boolean);
 
   if (p[0] === 'onboarding') return { name: 'onboarding' };
-  if (p[0] === 'investigation') return { name: 'investigation' };
+  if (p[0] === 'investigation') return { name: 'investigation', prologue: p[1] === 'prologue', final: q.final === '1' };
   if (p[0] === 'registry') return { name: 'registry' };
   if (p[0] === 'terminal') return { name: 'terminal', tab: p[1] || 'dossier' };
   if (p[0] === 'polygon' && p[1]) return { name: 'drill', drillId: p[1], from: q.from };
@@ -190,6 +190,7 @@ function route() {
     if (st === 'solved' && r.stage !== 'report') { go('/archive/' + r.caseId); return; }
     if (st === 'available') { go('/registry'); return; }
     if (st === 'locked') { go('/registry'); return; }
+    if (c.storyScene && st === 'active' && !S.investigationStarted) { go('/investigation/prologue'); return; }
   }
 
   if (r.name === 'archive' && !hasArchivedCase(caseById(r.caseId))) { go('/registry'); return; }
@@ -201,7 +202,17 @@ function route() {
   const screen = renderShell(r);
   switch (r.name) {
     case 'hub': renderHub(screen); break;
-    case 'investigation': renderInvestigation(screen); break;
+    case 'investigation':
+      if (r.prologue || !S.investigationStarted) renderInvestigationPrologue(screen);
+      else {
+        renderInvestigation(screen);
+        if (r.final) {
+          const title = screen.querySelector('#investigation-final-title');
+          title.tabIndex = -1;
+          title.focus();
+        }
+      }
+      break;
     case 'registry': renderRegistry(screen); break;
     case 'terminal': renderTerminal(screen, r.tab); break;
     case 'polygon': renderPolygon(screen, r.from); break;

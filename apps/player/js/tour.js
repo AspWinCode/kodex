@@ -148,6 +148,9 @@ const kxTour = (function () {
     if (typeof S === 'undefined' || !S.onboarded || S.tourDone) { removePop(); return; }
 
     const r = currentRoute();
+    // Кампания объясняет путь в прологе и на экране сцены, без старого тура по картотеке.
+    if ((r.name === 'hub' && currentInvestigationCase()) ||
+        (r.name === 'case' && caseById(r.caseId)?.storyScene)) { removePop(); return; }
     const firstId = (playableSequence()[0] || {}).id;
     // тур — только для самого первого дела; на любом другом деле считаем пройденным
     if (r.name === 'case' && firstId && r.caseId !== firstId) { finish(); return; }

@@ -40,6 +40,7 @@ function defaultState() {
       streak: 0,
       brass: false,
     },
+    investigationStarted: false, // пролог можно перечитать; прогресс кампании ведётся отдельно
     storyCases: {},          // новая тематическая кампания; старые решения не перезаписываются
     cases: {},              // id → { status, stage, studied[], code, attempts, hintsUsed[], cooldownUntil, solvedAt, claimed, tries }
     messages: [
