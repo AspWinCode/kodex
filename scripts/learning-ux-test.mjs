@@ -49,6 +49,14 @@ test('course conditions teach exact behavior without touching validators', async
   assert.match(byNum('023').task, /Повторы в listB не увеличивают/);
   assert.match(byNum('027').starter, /dossier =/);
   assert.match(byNum('028').task, /подстроку/);
+  for (const n of ['027', '028', '031']) {
+    assert.match(byNum(n).goal, /напечатайте/i);
+    assert.match(byNum(n).briefing.map(x => x.text).join(' '), /напечатайте/i);
+    assert.equal(byNum(n).fnName, '');
+  }
+  assert.match(byNum('027').materials[0].body.find(x => x.code).code, /print\(book\)/);
+  assert.match(byNum('031').materials[1].body.find(x => x.code).code, /print\(ordered\)/);
+  assert.match(byNum('028').materials[1].body[0], /с учётом регистра/);
   assert.match(byNum('040').task, /список словарей/);
   assert.match(byNum('040').task, /40 ≤ score < 70/);
   assert.match(byNum('045').materials[0].body.join('\n'), /ровно rows × cols/);

@@ -76,13 +76,32 @@ function refineLearnerCases(cases) {
         c.starter = prefix + '\n\nstatus = ""  # Замените значение по условиям задачи\ndossier = {"name": name, "status": status}\n# Напечатайте dossier\n';
       }
       c.example = 'name = "Лис", score = 40 → {\'name\': \'Лис\', \'status\': \'средний риск\'}';
-      textEach(c, s => s.replace(/if\s*\/\s*else if\s*\/\s*else/g, 'if / elif / else'));
+      if (c.goal?.includes('buildDossier')) c.goal = 'Вычислите уровень риска и напечатайте словарь с именем и статусом.';
+      textEach(c, s => s
+        .replace('функция buildDossier должна возвращать сразу и имя, и статус риска — одной записью', 'напечатайте имя и статус риска вместе, одним словарём')
+        .replace('Когда нужно вернуть сразу несколько связанных значений', 'Когда нужно хранить несколько связанных значений')
+        .replace('В заготовке ниже эта запись уже расставлена — заполните только вычисление status.', 'В заготовке есть словарь dossier. Вычислите status, затем напечатайте dossier.')
+        .replace(/if\s*\/\s*else if\s*\/\s*else/g, 'if / elif / else'));
+      const recordMaterial = c.materials?.find(m => m.title === 'Именованная запись');
+      if (Array.isArray(recordMaterial?.body)) recordMaterial.body = recordMaterial.body.map(item =>
+        item?.code?.startsWith('return {') ? { code: 'book = {"title": "Маяк", "pages": 80}\nprint(book)  # печатаем весь словарь, а не только одно поле' } : item);
     } else if (c.num === 'ДЕЛО-028' && !c.fnName && /\bkeyword\b/.test(c.task || '')) {
       c.task = 'Напечатайте список имён в исходном порядке. Включайте имя, если заметка note содержит подстроку keyword, даже внутри слова. Заглавные и строчные буквы различаются.';
       c.example = 'keyword = "код": подходит "кодировка", но не "Кодировка".';
-      textEach(c, s => s.replace('встречается одно и то же слово', 'есть заданная подстрока'));
+      if (c.goal?.includes('findMatches')) c.goal = 'Напечатайте список имён, чьи заметки содержат заданную подстроку.';
+      textEach(c, s => s
+        .replace('Соберите findMatches: функция должна найти всех фигурантов, в чьих заметках встречается одно и то же слово.', 'Найдите все заметки с заданной подстрокой и напечатайте список имён из этих записей.')
+        .replace('Слово для поиска я передам отдельно', 'Подстрока для поиска уже передана в keyword')
+        .replace('встречается ли слово внутри текста', 'встречается ли подстрока внутри текста с учётом регистра'));
     } else if (c.num === 'ДЕЛО-031' && !c.fnName && /\bnames\b/.test(c.task || '')) {
-      textEach(c, s => s.replace('и желательно по алфавиту', 'обязательно по алфавиту'));
+      if (c.goal?.includes('uniqueSuspects')) c.goal = 'Напечатайте отсортированный список уникальных имён.';
+      textEach(c, s => s
+        .replace('и желательно по алфавиту', 'обязательно по алфавиту')
+        .replace('Соберите uniqueSuspects, которая возвращает уникальные имена по алфавиту.', 'Удалите повторы, отсортируйте имена, затем напечатайте итоговый список.')
+        .replace('то, что нужно для проверки авточекером', 'именно этот список нужно напечатать для проверки'));
+      const sortingMaterial = c.materials?.find(m => m.title === 'Уникальные и по порядку');
+      if (Array.isArray(sortingMaterial?.body)) sortingMaterial.body = sortingMaterial.body.map(item =>
+        item?.code?.includes('def uniqueSuspects(') ? { code: 'sizes = [42, 38, 42]\nordered = sorted(set(sizes))\nprint(ordered)  # [38, 42]' } : item);
       c.example = 'names = ["Яна", "Яна", "Борис"] → [\'Борис\', \'Яна\']';
     } else if (c.num === 'ДЕЛО-040' && c.fnName === 'buildFullDossier') {
       c.task = 'Верните список словарей в исходном порядке. У каждой входной записи есть name, score и notes. В выходной записи три поля: name — имя, status — «высокий риск» при score ≥ 70, «средний риск» при 40 ≤ score < 70, иначе «низкий риск»; mentions — число заметок с подстрокой keyword (с учётом регистра). Считайте заметки, а не количество вхождений в каждой заметке.';
