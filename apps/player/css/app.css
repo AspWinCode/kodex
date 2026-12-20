@@ -715,7 +715,7 @@ a:hover { text-decoration: underline; }
 .jarvis-fab:hover { border-color: var(--info); box-shadow: 0 0 24px rgba(77,163,232,.25); }
 .jarvis-fab .core { transform: rotate(-45deg); width: 14px; height: 14px; border-radius: 50%; background: var(--info); animation: netblink 2.4s ease-in-out infinite; }
 /* The helper is outside the scroll shell; don't leave it above modal content. */
-body:has(#overlay-root > :is(.scrim, .doc-overlay)) #jarvis-root { visibility: hidden; }
+body:has(#overlay-root > :is(.scrim, .doc-overlay)) #jarvis-root { display: none; }
 .jarvis-fab.has-note::after { content: ''; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg-base); }
 .jarvis-panel {
   position: fixed; right: 22px; bottom: 90px; z-index: 1060; width: 360px; max-width: calc(100vw - 44px);
