@@ -86,6 +86,13 @@ async function readContentStore() {
   }
 }
 
+function publishedCaseOverrides(store) {
+  return Object.fromEntries(Object.entries(store.cases).filter(([id]) => {
+    const status = store.meta[id] && store.meta[id].status;
+    return !status || status === 'approved';
+  }));
+}
+
 async function writeContentStore(store) {
   await writeFile(CONTENT_FILE, JSON.stringify(store, null, 2));
 }
@@ -128,13 +135,19 @@ async function loadGameData() {
     const ctx = {};
     vm.createContext(ctx);
     vm.runInContext(code, ctx, { filename: 'data.js' });
+    const cases = vm.runInContext('CASES', ctx) || [];
+    const merged = new Map(cases.map(c => [c.id, c]));
+    for (const [id, override] of Object.entries(publishedCaseOverrides(await readContentStore()))) {
+      merged.set(id, Object.assign({}, merged.get(id) || { id }, override));
+    }
     return {
-      CASES: vm.runInContext('CASES', ctx) || [],
+      CASES: [...merged.values()],
+      isCampaignCase: vm.runInContext('isCampaignCase', ctx),
       BADGES: vm.runInContext('BADGES', ctx) || [],
       RANKS: vm.runInContext('RANKS', ctx) || [],
     };
   } catch (e) {
-    return { CASES: [], BADGES: [], RANKS: [] };
+    return { CASES: [], BADGES: [], RANKS: [], isCampaignCase: () => false };
   }
 }
 
@@ -145,10 +158,11 @@ function rankNameForReputation(reputation, RANKS) {
 }
 
 function buildLmsProgressSummary(state, gameData) {
-  const { CASES, BADGES, RANKS } = gameData;
+  const { CASES, BADGES, RANKS, isCampaignCase } = gameData;
   const cases = (state && state.cases) || {};
-  const solvedCount = Object.keys(cases).filter(id => cases[id] && cases[id].status === 'solved').length;
-  const casesTotal = CASES.filter(c => c.playable).length;
+  const activeCases = CASES.filter(isCampaignCase);
+  const solvedCount = activeCases.filter(({ id }) => cases[id] && cases[id].status === 'solved').length;
+  const casesTotal = activeCases.length;
   const badgeIds = (state && state.agent && state.agent.badges) || [];
   const lastBadge = BADGES.find(b => b.id === badgeIds[badgeIds.length - 1]);
   return {
@@ -519,12 +533,7 @@ async function handleApi(req, res, pathname, query) {
     const store = await readContentStore();
     const showAll = query.get('all') === '1';
     if (showAll) { sendJson(res, 200, store); return true; }
-    const cases = {};
-    for (const [cid, c] of Object.entries(store.cases)) {
-      const status = store.meta[cid] && store.meta[cid].status;
-      if (!status || status === 'approved') cases[cid] = c;
-    }
-    sendJson(res, 200, { cases, meta: {}, history: {} });
+    sendJson(res, 200, { cases: publishedCaseOverrides(store), meta: {}, history: {} });
     return true;
   }
 

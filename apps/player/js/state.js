@@ -3,15 +3,6 @@
 
 const STORE_KEY = 'kodex-player-v1';
 
-// These IDs are permanent: existing work is still readable, not part of the current course.
-const RETIRED_CASE_IDS = new Set(['case-022', 'case-023', 'case-024', 'case-026']);
-
-function isRetiredCase(c) {
-  return Boolean(c && (RETIRED_CASE_IDS.has(c.id) || c.visual === 'turtle'));
-}
-function isRetiredDrill(d) {
-  return Boolean(d && (d.id === 'drill-turtle' || d.visual === 'turtle'));
-}
 function playableDrills() {
   return POLYGON.filter(d => !isRetiredDrill(d));
 }
@@ -132,7 +123,7 @@ function caseState(id) {
  * (10, 20, 30…). Дело, опубликованное методистом из LMS, несёт поле `order`
  * (число): вписать между сид-делами — 15, 25…; без `order` — в конец модуля. */
 function playableSequence() {
-  const playable = CASES.filter(c => c.playable && !isRetiredCase(c));
+  const playable = CASES.filter(isCampaignCase);
   const pos = new Map();
   const seedCountByModule = {};
   for (const c of playable) {
