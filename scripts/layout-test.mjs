@@ -162,6 +162,9 @@ test('investigation board withholds clues and saves the proven verdict', async (
         await page.getByRole('button', { name: 'Сразу к заданию' }).click();
         await page.getByRole('button', { name: 'Черновой прогон' }).waitFor();
         assert.match(await page.locator('.investigation-context').innerText(), /Глава 1 · Практика 2\/18/i);
+        await page.locator('.story-scene summary').click();
+        await page.getByText('Дежурный переслал короткое', { exact: false }).waitFor();
+        await assertNoPageOverflow(page);
         await page.locator('.story-fixture summary').click();
         await page.getByText('hall = "Роботы"', { exact: false }).waitFor();
       } else {
@@ -213,6 +216,8 @@ test('a passed checkpoint feeds the board, but an archived completion does not',
     await page.getByRole('button', { name:'Отправить на проверку' }).click();
     await page.getByText('Улика из вашего кода', { exact:true }).waitFor();
     await page.getByRole('button', { name:'Завершить практику' }).click();
+    await page.getByRole('region', { name:'Что изменилось в деле' })
+      .getByText('На доску уходит проверенный счётчик.', { exact:false }).waitFor();
     await page.getByRole('button', { name:'Открыть доску' }).click();
     await page.getByText('Архив выставки · 1 из 8 улик').waitFor();
     await page.getByText('Разница: 3', { exact:false }).waitFor();
@@ -222,5 +227,27 @@ test('a passed checkpoint feeds the board, but an archived completion does not',
     const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('kodex-player-v1')));
     assert.equal(persisted.cases['case-b15'].code, '# архивное решение');
     assert.equal(persisted.agent.credits, 20);
+  } finally { await page.close(); }
+});
+
+test('the first practice shows its scene separately from the coding instruction on mobile', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
+  try {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('kodex-player-v1')) {
+        localStorage.setItem('kodex-player-v1', JSON.stringify({ loggedIn:true, onboarded:true, tourDone:true }));
+      }
+    });
+    await page.goto(origin + '/apps/player/#/investigation', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name:'Открыть следующую практику' }).click();
+    await page.getByRole('dialog').getByText('На экране финала три пустых места.').waitFor();
+    await page.getByRole('button', { name:'Взять в работу' }).click();
+    await page.locator('#brief-feed').getByText('Павел, дежурный техник', { exact:false }).waitFor();
+    await page.locator('#brief-feed').getByText('Напечатайте ровно одну строку', { exact:false }).waitFor();
+    await page.getByRole('button', { name:'Сразу к заданию' }).click();
+    await page.locator('#task-full').getByText('Напечатайте ровно одну строку', { exact:false }).waitFor();
+    await page.locator('.story-scene summary').click();
+    await page.locator('.story-scene').getByText('Павел, дежурный техник', { exact:false }).waitFor();
+    await assertNoPageOverflow(page);
   } finally { await page.close(); }
 });

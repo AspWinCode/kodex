@@ -961,7 +961,7 @@ function openCaseModal(id) {
     ${body}
     <div class="case-card-meta" style="margin-top:16px">
       ${diffDots(c.difficulty)}
-      <span>улик: ${c.evidence ? c.evidence.length : '—'}</span>
+      <span>${c.storyScene ? 'проверок' : 'улик'}: ${c.evidence ? c.evidence.length : '—'}</span>
       <span class="credits">${ICONS.coin} ${c.rewardCredits} кр</span>
       <span>+${c.rewardRep} репутации</span>
     </div>
@@ -1011,10 +1011,10 @@ function renderBriefing(root, c) {
   const goalRows = root.querySelector('#goal-rows');
   const goals = [
     { at: 1, html: `<div class="goal-row"><span class="goal-key">ПРОИСШЕСТВИЕ</span><span>${esc(c.anno)}</span></div>` },
-    { at: 2, html: `<div class="goal-row"><span class="goal-key">ФИГУРАНТЫ</span><span>${esc(c.suspects || '—')}</span></div>` },
+    { at: 2, html: `<div class="goal-row"><span class="goal-key">${c.storyScene ? 'МАТЕРИАЛЫ' : 'ФИГУРАНТЫ'}</span><span>${esc(c.suspects || '—')}</span></div>` },
     { at: 3, html: `<div class="goal-row"><span class="goal-key">ЦЕЛЬ</span><span>${esc(c.goal)}</span></div>` },
     {
-      at: 4, html: `<div class="goal-row"><span class="goal-key">УЛИКИ</span>
+      at: 4, html: `<div class="goal-row"><span class="goal-key">${c.storyScene ? 'ПРОВЕРКИ' : 'УЛИКИ'}</span>
       <span class="goal-evidence-list">${c.evidence.map(e => `<span class="goal-ev"><span class="ev-dot"></span>${esc(e.name)}</span>`).join('')}</span></div>` },
   ];
 
@@ -1154,6 +1154,7 @@ function renderBench(root, c) {
   <div class="bench">
     <div class="bench-top">
       <div class="bench-task open" id="task-box" style="cursor:default">
+        ${c.storyScene ? `<details class="story-scene"><summary>Сюжет · ${esc(c.storyScene.hook)}</summary><p class="body-s">${esc(c.storyScene.brief)}</p></details>` : ''}
         <span class="mono-s" style="color:var(--accent)">ЗАДАЧА //</span> <span id="task-short">${esc(c.goal)}</span>
         <div class="full" id="task-full" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.task)}</div>
         <div class="body-s" style="margin-top:8px">${c.fnName
@@ -1536,6 +1537,9 @@ function renderReport(root, c) {
       <div class="mono-s t3">ПРИКАЗ ПО АГЕНТСТВУ // ${esc(c.num)}</div>
       <div class="display-l">${unfinished ? (already ? 'Итог дела' : 'Награды агента') : 'Кампания завершена'}</div>
       ${unfinished ? '' : '<p class="t2">Все дела учебной программы раскрыты. Можно вернуться к пройденным делам или потренироваться на Полигоне.</p>'}
+      ${c.storyScene ? `<section class="card story-aftermath" aria-label="Что изменилось в деле">
+        <div class="section-title">Что изменилось в деле</div><p>${esc(c.storyScene.after)}</p>
+      </section>` : ''}
       ${chapterEnd ? `<div class="card investigation-context"><div><div class="section-title">Глава ${chapter.number} закрыта · новая улика</div><p class="body-s t2">${esc(chapter.clue)}</p>${chapter.output === undefined ? "" : `<pre class="story-result">${esc(storyOutcomeLabel(chapter.output))}</pre>`}</div><button class="btn btn-secondary btn-s" data-go="/investigation">${unfinished ? "Открыть доску" : "Собрать финальный отчёт"}</button></div>` : ""}
       <div style="display:flex;flex-direction:column;gap:12px">
         <div class="card reward-card" style="animation-delay:.1s"><span style="font-size:24px">🪙</span>

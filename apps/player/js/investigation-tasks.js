@@ -124,6 +124,7 @@ function installInvestigationTasks(cases) {
     const c = cases.find(item => item.id === id);
     if (!c || !c.playable || isRetiredCase(c)) continue;
     STORY_LEGACY_CONTENT.set(id, { ...c });
+    const scene = INVESTIGATION_SCENES[id];
     const first = authored.tests[0];
     const control = authored.tests.slice(1);
     const convert = t => Object.hasOwn(t, 'globals') ? { vars: t.globals, expect: t.expect } : { args: t.args, expect: t.expect };
@@ -133,11 +134,12 @@ function installInvestigationTasks(cases) {
       : authored.fnName + '(' + (first.args || []).map(storyPythonLiteral).join(', ') + ')';
     Object.assign(c, {
       storyRevision: STORY_REVISION, storyCheckpoint: Boolean(authored.checkpoint), storyTopic: authored.topic,
-      title: authored.title, anno: 'Выставка · ' + authored.topic + '. ' + authored.task, goal: authored.topic,
+      storyScene: scene, title: authored.title, anno: scene.hook, goal: authored.topic,
       task: authored.task, example: authored.example, starter: authored.starter,
       fnName: authored.fnName, visual: authored.visual || undefined,
-      briefing: [{ curator: c.curator, text: authored.task },
-        { curator: c.curator, text: 'Работайте с данными выставки. Затем проверим тот же приём на других данных.' },
+      briefing: [{ curator: c.curator, text: scene.hook },
+        { curator: c.curator, text: scene.brief },
+        { curator: c.curator, text: authored.task },
         { curator: c.curator, text: authored.lesson }],
       suspects: 'Данные каталога выставки',
       evidence: [extra, catalogue],
