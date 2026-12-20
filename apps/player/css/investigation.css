@@ -11,6 +11,12 @@
 .investigation-entry > div, .investigation-context > div { flex:1 1 270px; min-width:0; }
 .investigation-entry h2, .investigation-context p, .investigation-entry p { margin:6px 0 0; }
 .investigation-context { margin-bottom:16px; }
+@media (max-width: 767px) {
+  .investigation-context { gap: 5px 8px; margin-bottom: 8px; }
+  .investigation-context > div { flex-basis: 210px; }
+  .investigation-context .section-title { margin-bottom: 0; }
+  .investigation-context .btn { min-height: 32px; }
+}
 .investigation-context .section-title { margin-bottom:6px; }
 .investigation-board { display:grid; gap:16px; max-width:1100px; margin-inline:auto; min-width:0; }
 .investigation-intro h1, .investigation-final h2 { margin:8px 0 14px; }

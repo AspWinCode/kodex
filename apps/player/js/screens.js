@@ -106,6 +106,7 @@ function renderOnboarding(root) {
       <div class="kx-center">
         <div class="kx-panel kx-terminal kx-active" id="kx-terminal">
           ${KX_TERMINAL_LINES.map((_, i) => `<div class="kx-term-line"><span class="kx-term-prefix">&gt; </span><span id="kx-tl-${i}"></span>${i === KX_TERMINAL_LINES.length - 1 ? '<span class="kx-cursor" id="kx-cursor" style="display:none"></span>' : ''}</div>`).join('')}
+          <button type="button" class="btn btn-ghost btn-s kx-terminal-skip" id="kx-skip">Пропустить заставку</button>
         </div>
 
         <div class="kx-panel kx-letter" id="kx-letter">
@@ -144,7 +145,8 @@ function renderOnboarding(root) {
     <div class="kx-fade" id="kx-fade"></div>
   </div>`;
 
-  cleanupRain = kxStartRain(root.querySelector('#kx-rain'));
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduceMotion) cleanupRain = kxStartRain(root.querySelector('#kx-rain'));
 
   // параллакс сцены
   const scene = root.querySelector('#kx-scene');
@@ -162,11 +164,24 @@ function renderOnboarding(root) {
 
   // терминальная печать
   const cursor = root.querySelector('#kx-cursor');
+  const skip = root.querySelector('#kx-skip');
+  const accept = root.querySelector('#kx-accept');
   let li = 0, ci = 0;
+  let introDone = false;
+  const openLetter = (immediately = false) => {
+    if (introDone || !skip.isConnected) return;
+    introDone = true;
+    cursor.style.display = 'none';
+    if (immediately) root.querySelector('#kx-letter').classList.add('kx-immediate');
+    show('kx-letter');
+    if (immediately && !reduceMotion) accept.focus();
+  };
+  skip.onclick = () => openLetter(true);
   (function typeNext() {
+    if (introDone || !skip.isConnected) return;
+    if (reduceMotion) { openLetter(true); return; }
     if (li >= KX_TERMINAL_LINES.length) {
-      cursor.style.display = 'none';
-      setTimeout(() => show('kx-letter'), 900);
+      setTimeout(openLetter, 250);
       return;
     }
     if (li === KX_TERMINAL_LINES.length - 1) cursor.style.display = '';
@@ -176,8 +191,8 @@ function renderOnboarding(root) {
     if (ci <= line.length) {
       slot.textContent = line.slice(0, ci);
       ci++;
-      setTimeout(typeNext, 30 + Math.random() * 12);
-    } else { li++; ci = 0; setTimeout(typeNext, 260); }
+      setTimeout(typeNext, 14 + Math.random() * 8);
+    } else { li++; ci = 0; setTimeout(typeNext, 120); }
   })();
 
   // звук дождя — с первого жеста
@@ -210,10 +225,12 @@ function renderOnboarding(root) {
     setTimeout(() => {
       root.querySelector('#kx-name-out').textContent = name;
       show('kx-welcome');
-    }, 1300);
+    }, reduceMotion ? 0 : 500);
   };
 
-  root.querySelector('#kx-enter').onclick = () => {
+  const enterBtn = root.querySelector('#kx-enter');
+  enterBtn.onclick = () => {
+    enterBtn.disabled = true;
     root.querySelector('#kx-fade').classList.add('kx-active');
     rain && rain.stop();
     setTimeout(() => {
@@ -224,7 +241,7 @@ function renderOnboarding(root) {
       if (first?.storyScene) go('/investigation/prologue');
       else if (first) beginPlayableCase(first.id, 'story');
       else go('/hub');
-    }, 1100);
+    }, reduceMotion ? 0 : 400);
   };
 }
 
@@ -1178,12 +1195,15 @@ function renderBench(root, c) {
         ${c.storyRevision ? `<details class="story-fixture"><summary>Входные данные выставки</summary><pre class="story-result">${esc(storyFixtureText(c))}</pre><p class="body-s t2">Контрольные проверки используют другие входные данные. Код должен работать не только для этого примера.</p></details>` : ''}
         ${c.example ? `<div class="mono-s t2" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere"><b>Пример:</b> ${esc(c.example)}</div>` : ''}
       </div>
-      <button class="btn btn-secondary btn-s" id="side-toggle">Материалы дела</button>
+      <div class="bench-tools">
+        ${c.storyScene ? '<button class="btn btn-primary btn-s" id="jump-code">К редактору</button>' : ''}
+        <button class="btn btn-secondary btn-s" id="side-toggle">Материалы дела</button>
+      </div>
     </div>
     <div class="bench-split">
       <div class="bench-editor-col" style="position:relative">
         <div class="bench-tab">${ICONS.doc} обработчик_улик.py <span class="bench-save mono" id="save-ind"></span></div>
-        <textarea class="code-editor" id="code" spellcheck="false">${esc(cs.code)}</textarea>
+        <textarea class="code-editor" id="code" aria-label="Редактор Python" spellcheck="false">${esc(cs.code)}</textarea>
         <div class="bench-console">
           <div class="console-head"><span class="net-dot" style="background:var(--info)"></span> Черновой прогон</div>
           <div class="console-out" id="console-out" role="status"><span class="dim">Прогон не выполнялся. Черновые прогоны не тратят попытки.</span></div>
@@ -1226,6 +1246,13 @@ function renderBench(root, c) {
     },
   });
 
+  const editorInput = cm.getInputField();
+  editorInput.setAttribute('aria-label', 'Редактор Python');
+  const jump = root.querySelector('#jump-code');
+  if (jump) jump.onclick = () => {
+    root.querySelector('.bench-editor-col').scrollIntoView({ block: 'start' });
+    editorInput.focus({ preventScroll: true });
+  };
   const side = root.querySelector('#bench-side');
   root.querySelector('#side-toggle').onclick = () => {
     side.classList.toggle('is-open');
