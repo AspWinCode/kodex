@@ -2,9 +2,10 @@
 /* Public profile is deliberately separate from the school SSO and guest cache. */
 'use strict';
 const publicProfile = (() => {
-  let enabled = false, account = null, revision = 0, serverVersionLoaded = false;
+  let enabled = false, betaEnabled = false, account = null, revision = 0, serverVersionLoaded = false;
   let queued = false, saving = false, conflict = false, timer;
   let message = '';
+  let returnRoute = '';
   const ns = '/api/public';
   const skip = () => Boolean(S.lmsExternalRef);
   async function request(endpoint, method = 'GET', body) {
@@ -44,6 +45,7 @@ const publicProfile = (() => {
       queued = true;
       await drain();
     }
+    return Boolean(state);
   }
   async function drain() {
     if (saving || conflict || !account || skip()) return;
@@ -75,7 +77,9 @@ const publicProfile = (() => {
     await window.__LMS_READY__;
     if (skip()) return;
     try {
-      enabled = (await request('/config')).accountsEnabled === true;
+      const config = await request('/config');
+      enabled = config.accountsEnabled === true;
+      betaEnabled = config.betaEnabled === true;
       if (!enabled) return;
       const { account: verified } = await request('/auth/me');
       if (verified?.id) await load(verified);
@@ -83,9 +87,8 @@ const publicProfile = (() => {
       if (enabled && error.status !== 401) status('Аккаунт пока недоступен. Можно продолжить как гость.');
     }
   }
-  function banner() {
-    if (!enabled || skip()) return;
-    const root = document.getElementById('screen');
+  function banner(root = document.getElementById('screen')) {
+    if (!enabled || skip() || !root) return;
     const card = document.createElement('aside');
     card.className = 'card public-profile';
     card.innerHTML = '<div><strong></strong><p id="public-sync-status" role="status"></p></div><button type="button" class="btn btn-secondary btn-s"></button>';
@@ -93,12 +96,15 @@ const publicProfile = (() => {
     card.querySelector('p').textContent = message || 'Войдите по коду из письма, чтобы сохранить прогресс.';
     const button = card.querySelector('button');
     button.textContent = account ? 'Аккаунт' : 'Сохранить прогресс';
-    button.onclick = () => go('/account');
-    root.prepend(card);
+    button.onclick = () => {
+      returnRoute = location.hash.slice(1);
+      go('/account');
+    };
+    if (betaEnabled) root.append(card); else root.prepend(card);
   }
   function view(root) {
     root.innerHTML = '<article class="card public-account"><h1 id="public-title">Аккаунт Kodex</h1><p id="public-sync-status" role="status"></p><div id="public-form"></div><button type="button" class="btn btn-ghost" id="public-back">К расследованию</button></article>';
-    root.querySelector('#public-back').onclick = () => go(S.investigationStarted ? '/investigation' : '/investigation/prologue');
+    root.querySelector('#public-back').onclick = () => go(returnRoute || (S.investigationStarted ? '/investigation' : '/investigation/prologue'));
     status(message);
     const panel = root.querySelector('#public-form');
     if (account) {
@@ -152,9 +158,9 @@ const publicProfile = (() => {
         } else {
           const { account: verified } = await request('/auth/verify-code', 'POST', { email: email.value.trim(), code: code.value });
           if (!verified?.id) throw new Error('Missing account');
-          await load(verified);
+          const serverHadProgress = await load(verified);
           if (!panel.isConnected) return;
-          go(S.investigationStarted ? '/investigation' : '/investigation/prologue');
+          go((!serverHadProgress && returnRoute) || (S.investigationStarted ? '/investigation' : '/investigation/prologue'));
         }
       } catch (error) {
         status(error.status === 429 ? 'Слишком много попыток. Попробуйте позже.' :
@@ -162,5 +168,5 @@ const publicProfile = (() => {
       } finally { submit.disabled = false; change.disabled = false; }
     };
   }
-  return { bootstrap, banner, view, sync, active: () => Boolean(account) && !skip(), allowed: () => enabled && !skip() };
+  return { bootstrap, banner, view, sync, active: () => Boolean(account) && !skip(), allowed: () => enabled && !skip(), beta: () => betaEnabled && !skip() };
 })();

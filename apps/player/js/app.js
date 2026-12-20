@@ -175,9 +175,10 @@ function route() {
   closeJarvis();
   document.getElementById('overlay-root').innerHTML = '';
   const r = currentRoute();
+  if (r.name === 'case' && r.caseId === playableSequence()[18]?.id && r.stage === 'bench' && caseStatus(caseById(r.caseId)) === 'active') kodexBeta.mark('scene_19');
 
   // охрана доступа: до онбординга — только вступление (вход выполняется через SSO)
-  if (!S.onboarded && r.name !== 'onboarding' && !(publicAccountUI.allowed() && ['investigation','account'].includes(r.name))) { go('/onboarding'); return; }
+  if (!S.onboarded && r.name !== 'onboarding' && !((publicAccountUI.allowed() || publicAccountUI.beta()) && ['investigation','account'].includes(r.name))) { go('/onboarding'); return; }
 
   if (r.name === 'onboarding') { unmountJarvisFab(); APP.innerHTML = ''; renderOnboarding(APP); return; }
 
@@ -262,7 +263,7 @@ window.addEventListener('online', () => {
  * увидел бы дело без свежей правки методиста либо хаб на пустом прогрессе
  * до того, как подгрузилось серверное досье из LMS. */
 Promise.all([window.__CONTENT_READY__, window.__LMS_READY__, publicAccountUI.bootstrap()]).then(() => {
-  const target = S.onboarded ? '/hub' : '/onboarding';
+  const target = S.onboarded ? '/hub' : publicAccountUI.beta() ? '/investigation/prologue' : '/onboarding';
   if (!location.hash) {
     // выставление хэша само поднимет hashchange → route(); второй явный вызов
     // route() отрисовывал бы стартовый экран дважды (осиротевшие таймеры в

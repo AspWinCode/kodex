@@ -10,7 +10,7 @@ function load() {
   const ctx = vm.createContext({
     activeCases: () => [], nextPlayableCase: () => null, bindCommon() {}, save() { calls.push('save'); },
     moduleName: String, esc: String, CASE_STATE: { SOLVED: 'solved' }, caseStatus: c => ctx.S.cases[c.id]?.status,
-    S: { cases: {} },
+    S: { cases: {} }, publicAccountUI: { beta: () => false },
   });
   vm.runInContext(data, ctx);
   vm.runInContext(story, ctx);

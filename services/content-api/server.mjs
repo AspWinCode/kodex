@@ -38,6 +38,9 @@ const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const LMS_PROGRESS_FILE = path.join(DATA_DIR, 'lms-progress.json');
 const SEED_FILE = path.join(ROOT, 'packages/game-data/data.js');
 const PORT = Number(process.env.PORT) || 4173;
+const PUBLIC_BETA = process.env.KODEX_PUBLIC_BETA_ENABLED === '1';
+const BETA_STAGES = ['prologue','start','scene_3','chapter_1','scene_19','final','trial_chapter','trial_final'];
+const BETA_SOURCES = ['vk','telegram','max','instagram','youtube','tiktok','dzen','direct'];
 const publicAccountOptions = readPublicAccountOptions(process.env, ROOT, DATA_DIR);
 const publicAccountHandler = publicAccountOptions
   ? (await import('./public/accounts.mjs')).createPublicAccountHandler(publicAccountOptions)
@@ -311,9 +314,15 @@ async function readAllEvents() {
 
 function computeAnalytics(events) {
   const perCase = {};
+  const beta = Object.fromEntries(BETA_SOURCES.map(source => [source, Object.fromEntries(BETA_STAGES.map(stage => [stage, 0]))]));
   const ensure = id => (perCase[id] ||= { caseId: id, taken: 0, completed: 0, checkPassed: 0, checkFailed: 0, hintsUsed: 0 });
 
   for (const e of events) {
+    if (typeof e.type === 'string' && e.type.startsWith('beta.')) {
+      const stage = e.type.slice(5), source = e.payload?.source;
+      if (BETA_STAGES.includes(stage) && BETA_SOURCES.includes(source)) beta[source][stage]++;
+      continue;
+    }
     const caseId = e.payload && e.payload.caseId;
     if (!caseId) continue;
     if (e.type === 'case.taken') ensure(caseId).taken++;
@@ -335,6 +344,7 @@ function computeAnalytics(events) {
 
   return {
     totalEvents: events.length,
+    betaMilestonesBySource: beta,
     totalCasesTaken: cases.reduce((s, c) => s + c.taken, 0),
     totalCasesCompleted: cases.reduce((s, c) => s + c.completed, 0),
     cases,
@@ -406,7 +416,7 @@ async function handleApi(req, res, pathname, query) {
   if (pathname.startsWith('/api/public/')) {
     res.setHeader('Cache-Control', 'no-store');
     if (pathname === '/api/public/config' && req.method === 'GET') {
-      sendJson(res, 200, { accountsEnabled: Boolean(publicAccountHandler) });
+      sendJson(res, 200, { accountsEnabled: Boolean(publicAccountHandler), betaEnabled: PUBLIC_BETA });
       return true;
     }
     if (publicAccountHandler && await publicAccountHandler(req, res)) return true;
@@ -752,7 +762,12 @@ async function handleApi(req, res, pathname, query) {
   if (pathname === '/api/events' && req.method === 'POST') {
     try {
       const payload = await readJsonBody(req);
-      if (payload && payload.type) await appendEvent({ ...payload, receivedAt: Date.now() });
+      if (typeof payload?.type === 'string' && payload.type.startsWith('beta.')) {
+        const stage = payload.type.slice(5), source = payload.payload?.source;
+        if (PUBLIC_BETA && BETA_STAGES.includes(stage) && BETA_SOURCES.includes(source)) {
+          await appendEvent({ type:payload.type, payload:{ source }, receivedAt:Date.now() });
+        }
+      } else if (payload && payload.type) await appendEvent({ ...payload, receivedAt: Date.now() });
       sendJson(res, 200, { ok: true });
     } catch (e) {
       sendJson(res, 200, { ok: false }); // не критично — см. комментарий выше
