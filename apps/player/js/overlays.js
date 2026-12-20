@@ -24,7 +24,8 @@ function openComms() {
   document.addEventListener('keydown', onKey);
 
   const feed = panel.querySelector('#comms-feed');
-  feed.innerHTML = S.messages.map(m => {
+  const messages = campaignMessages();
+  feed.innerHTML = messages.map(m => {
     const cur = CURATORS[m.from];
     const c = m.caseId ? caseById(m.caseId) : null;
     const st = c ? caseStatus(c) : null;
@@ -45,8 +46,8 @@ function openComms() {
   }).join('') || '<div class="body-s t3" style="text-align:center;padding:30px">Эфир тих, агент.</div>';
 
   // пометить прочитанными
-  let hadUnread = S.messages.some(m => !m.read);
-  S.messages.forEach(m => m.read = true);
+  const hadUnread = messages.some(m => !m.read);
+  messages.forEach(m => m.read = true);
   save();
   if (hadUnread) refreshNavBadge();
 
@@ -155,7 +156,7 @@ function renderJarvisActions() {
   const caseId = currentCaseId();
   const c = caseId ? caseById(caseId) : null;
 
-  if (!c || !c.playable || caseStatus(c) === 'solved') {
+  if (!c || !c.playable || isRetiredCase(c) || caseStatus(c) === 'solved') {
     box.innerHTML = `<div class="body-s t3">Наводки доступны внутри активного дела.</div>`;
     return;
   }

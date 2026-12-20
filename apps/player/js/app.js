@@ -179,11 +179,21 @@ function route() {
   // защита маршрутов дела
   if (r.name === 'case') {
     const c = caseById(r.caseId);
+    if (isRetiredCase(c)) {
+      go(hasArchivedCase(c) ? '/archive/' + c.id : '/registry');
+      return;
+    }
     if (!c || !c.playable) { go('/registry'); return; }
     const st = caseStatus(c);
     if (st === 'solved' && r.stage !== 'report') { go('/archive/' + r.caseId); return; }
     if (st === 'available') { go('/registry'); return; }
     if (st === 'locked') { go('/registry'); return; }
+  }
+
+  if (r.name === 'archive' && !hasArchivedCase(caseById(r.caseId))) { go('/registry'); return; }
+  if (r.name === 'drill') {
+    const drill = drillById(r.drillId);
+    if (!drill || (isRetiredDrill(drill) && !S.polygon[drill.id])) { go('/polygon'); return; }
   }
 
   const screen = renderShell(r);

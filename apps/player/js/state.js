@@ -3,6 +3,24 @@
 
 const STORE_KEY = 'kodex-player-v1';
 
+// These IDs are permanent: existing work is still readable, not part of the current course.
+const RETIRED_CASE_IDS = new Set(['case-022', 'case-023', 'case-024', 'case-026']);
+
+function isRetiredCase(c) {
+  return Boolean(c && (RETIRED_CASE_IDS.has(c.id) || c.visual === 'turtle'));
+}
+function isRetiredDrill(d) {
+  return Boolean(d && (d.id === 'drill-turtle' || d.visual === 'turtle'));
+}
+function playableDrills() {
+  return POLYGON.filter(d => !isRetiredDrill(d));
+}
+function hasArchivedCase(c) {
+  const cs = c && S.cases[c.id];
+  return Boolean(cs && (cs.status === CASE_STATE.SOLVED ||
+    (isRetiredCase(c) && (cs.status === CASE_STATE.ACTIVE || typeof cs.code === 'string'))));
+}
+
 function defaultState() {
   return {
     loggedIn: false,
@@ -114,7 +132,7 @@ function caseState(id) {
  * (10, 20, 30…). Дело, опубликованное методистом из LMS, несёт поле `order`
  * (число): вписать между сид-делами — 15, 25…; без `order` — в конец модуля. */
 function playableSequence() {
-  const playable = CASES.filter(c => c.playable);
+  const playable = CASES.filter(c => c.playable && !isRetiredCase(c));
   const pos = new Map();
   const seedCountByModule = {};
   for (const c of playable) {
@@ -143,6 +161,7 @@ function casePrereq(c) {
 function caseStatus(c) {
   const cs = S.cases[c.id];
   if (cs && cs.status === CASE_STATE.SOLVED) return CASE_STATE.SOLVED;
+  if (isRetiredCase(c)) return CASE_STATE.LOCKED;
   if (cs && cs.status === CASE_STATE.ACTIVE) return CASE_STATE.ACTIVE;
   if (!c.playable) return CASE_STATE.LOCKED;
   const prev = casePrereq(c);
@@ -152,11 +171,11 @@ function caseStatus(c) {
 
 /* Следующее дело программы: единственное открытое, но ещё не раскрытое. */
 function nextPlayableCase() {
-  return CASES.find(c => caseStatus(c) === CASE_STATE.AVAILABLE) || null;
+  return playableSequence().find(c => caseStatus(c) === CASE_STATE.AVAILABLE) || null;
 }
 /* Прогресс по модулю: сколько его дел раскрыто из общего числа. */
 function moduleProgress(n) {
-  const cases = CASES.filter(c => c.playable && c.module === n);
+  const cases = playableSequence().filter(c => c.module === n);
   const solved = cases.filter(c => caseStatus(c) === CASE_STATE.SOLVED).length;
   return { solved, total: cases.length, done: cases.length > 0 && solved === cases.length };
 }
@@ -182,7 +201,10 @@ function availableCases() {
 function solvedCases() {
   return CASES.filter(c => caseStatus(c) === 'solved');
 }
-function unreadCount() { return S.messages.filter(m => !m.read).length; }
+function campaignMessages() {
+  return S.messages.filter(m => !isRetiredCase(m.caseId && caseById(m.caseId)));
+}
+function unreadCount() { return campaignMessages().filter(m => !m.read).length; }
 
 function logEvent(text, caseId) {
   S.log.unshift({ time: new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), text, caseId: caseId || null });
@@ -192,6 +214,8 @@ function logEvent(text, caseId) {
 /* ---------- мутации ---------- */
 
 function takeCase(id) {
+  const c = caseById(id);
+  if (!c || isRetiredCase(c)) return;
   const cs = caseState(id);
   cs.status = CASE_STATE.ACTIVE;
   cs.stage = 'briefing';

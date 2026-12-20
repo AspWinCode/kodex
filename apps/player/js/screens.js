@@ -236,7 +236,7 @@ function renderHub(root) {
   const rank = agentRank();
   const nxt = nextRank();
   const now = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  const msgs = S.messages.slice(0, 3);
+  const msgs = campaignMessages().slice(0, 3);
   const nx = nextPlayableCase();
   const solvedN = solvedCases().length;
   const curMod = currentModule();
@@ -370,8 +370,9 @@ function evidenceProgress(c, cs) {
 let registryFilter = 'all';
 function renderRegistry(root) {
   const filters = [['all', 'Все'], ['available', 'Открытые'], ['active', 'В работе'], ['solved', 'Раскрытые']];
-  const total = playableSequence().length;
-  const solved = solvedCases().length;
+  const campaign = playableSequence();
+  const total = campaign.length;
+  const solved = campaign.filter(c => caseStatus(c) === CASE_STATE.SOLVED).length;
 
   root.innerHTML = `
   <div class="registry-head">
@@ -1603,6 +1604,8 @@ function renderTerminal(root, tab) {
     </div>`;
   } else {
     const totalTries = Object.values(S.cases).reduce((a, cs) => a + (cs.tries || 0), 0);
+    const retiredCases = CASES.filter(c => isRetiredCase(c) && hasArchivedCase(c));
+    const retiredDrills = POLYGON.filter(d => isRetiredDrill(d) && S.polygon[d.id]);
     body = `
     <div class="stats-row">
       <div class="card stat-big"><div class="val">${solvedCases().length}</div><div class="cap">раскрыто дел</div></div>
@@ -1610,6 +1613,11 @@ function renderTerminal(root, tab) {
       <div class="card stat-big"><div class="val">${totalTries}</div><div class="cap">отправок на проверку</div></div>
       <div class="card stat-big"><div class="val">${S.agent.badges.length}</div><div class="cap">значков</div></div>
     </div>
+    ${retiredCases.length || retiredDrills.length ? `<details class="card" style="margin-bottom:16px"><summary class="heading-s">Работы из прежней программы</summary>
+      <div class="modal-actions">
+        ${retiredCases.map(c => `<button class="btn btn-ghost btn-s" data-go="/archive/${c.id}">${esc(c.num)} · ${esc(c.title)}</button>`).join('')}
+        ${retiredDrills.map(d => `<button class="btn btn-ghost btn-s" data-go="/polygon/${d.id}">${esc(d.name)}</button>`).join('')}
+      </div></details>` : ''}
     <div class="section-title" style="margin-bottom:10px">Журнал операций</div>
     ${S.log.length ? `<table class="table" style="max-width:760px"><thead><tr><th>Время</th><th>Событие</th></tr></thead>
       <tbody>${S.log.map(l => `<tr class="${l.caseId && caseStatus(caseById(l.caseId)) === 'solved' ? 'is-clickable' : ''}" ${l.caseId ? `data-arch="${l.caseId}"` : ''}>
@@ -1659,7 +1667,10 @@ function buyItem(id, rerender) {
 
 /* ================= Полигон ================= */
 function renderPolygon(root, fromCase) {
-  const reco = fromCase ? POLYGON.filter(d => d.forCases.includes(fromCase)) : [];
+  const sourceCase = caseById(fromCase);
+  if (!sourceCase || isRetiredCase(sourceCase)) fromCase = null;
+  const drills = playableDrills();
+  const reco = fromCase ? drills.filter(d => d.forCases.includes(fromCase)) : [];
   root.innerHTML = `
   <div class="display-l" style="margin-bottom:6px">Полигон</div>
   <div class="body-s t3" style="margin-bottom:18px">Внеплановые учения. Без попыток, без ставок — только отработка навыка.</div>
@@ -1667,7 +1678,7 @@ function renderPolygon(root, fromCase) {
     ${reco.map(d => `«${esc(d.name)}»`).join(', ') || 'общие учения'}
     <button class="btn btn-secondary btn-s" style="margin-left:auto" data-go="/case/${fromCase}/bench">${ICONS.back} Вернуться к делу</button></div>` : ''}
   <div class="polygon-grid">
-    ${POLYGON.map(d => {
+    ${drills.map(d => {
     const done = S.polygon[d.id] && S.polygon[d.id].done;
     return `<div class="card card-click" data-drill="${d.id}" tabindex="0">
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
@@ -1684,6 +1695,18 @@ function renderPolygon(root, fromCase) {
 
 function renderDrill(root, id, fromCase) {
   const d = drillById(id);
+  if (isRetiredDrill(d)) {
+    const ps = S.polygon[id];
+    root.innerHTML = `<div class="display-m">${esc(d.name)}</div>
+      <p class="body-s t3">Работа из прежней программы. Решение сохранено, открыть можно только для чтения.</p>
+      <div class="bench-editor-col"><div class="bench-tab">${ICONS.doc} учение.py · только чтение</div>
+      <div class="code-editor" style="white-space:pre-wrap;flex:none">${esc(ps.code || '—')}</div></div>
+      <button class="btn btn-ghost btn-s" data-go="/terminal/stats">${ICONS.back} Личный терминал</button>`;
+    bindCommon(root);
+    return;
+  }
+  const sourceCase = caseById(fromCase);
+  if (!sourceCase || isRetiredCase(sourceCase)) fromCase = null;
   const ps = S.polygon[id] || (S.polygon[id] = { done: false, code: d.starter });
   root.innerHTML = `
   <div style="max-width:900px">
@@ -1741,8 +1764,10 @@ function renderDrill(root, id, fromCase) {
 /* ================= Архив — личное дело ================= */
 function renderArchive(root, id, tab) {
   const c = caseById(id);
-  const cs = caseState(id);
-  if (caseStatus(c) !== 'solved') { go('/registry'); return; }
+  if (!hasArchivedCase(c)) { go('/registry'); return; }
+  const cs = S.cases[id];
+  const draft = cs.status !== CASE_STATE.SOLVED;
+  if (draft) tab = 'solution';
   tab = tab || 'materials';
   const tabs = [['materials', 'Материалы'], ['solution', 'Моё решение'], ['finale', 'Финал'], ['total', 'Итог']];
 
@@ -1777,11 +1802,11 @@ function renderArchive(root, id, tab) {
   <div class="archive-head">
     <button class="btn btn-ghost btn-s" data-go="/registry">${ICONS.back} Картотека</button>
     <div class="display-l">${esc(c.title)}</div>
-    <span class="stamp" style="font-size:14px;padding:3px 12px">Раскрыто</span>
-    <span class="mono-s t3">${esc(c.num)} · закрыто ${esc(cs.solvedAt || '')}</span>
+    <span class="stamp" style="font-size:14px;padding:3px 12px">${draft ? 'Черновик' : 'Раскрыто'}</span>
+    <span class="mono-s t3">${esc(c.num)} · ${draft ? 'прежняя программа, только чтение' : 'закрыто ' + esc(cs.solvedAt || '')}</span>
   </div>
   <div class="archive-tabs">
-    ${tabs.map(([k, l]) => `<button class="terminal-tab ${tab === k ? 'is-active' : ''}" data-tab="${k}">${l}</button>`).join('')}
+    ${tabs.filter(([k]) => !draft || k === 'solution').map(([k, l]) => `<button class="terminal-tab ${tab === k ? 'is-active' : ''}" data-tab="${k}">${l}</button>`).join('')}
   </div>
   ${body}`;
   root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderArchive(root, id, b.dataset.tab));
