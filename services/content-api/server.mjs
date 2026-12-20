@@ -29,6 +29,7 @@ import { generateDraftCase, currentProviderName } from './ai/gateway.mjs';
 import { runPython, runnerModeDescription } from './runner/python-runner.mjs';
 import { verifySsoToken } from './sso/kodex-sso.mjs';
 import { createStudentSession, studentOwnsProgress, studioAuthorized } from './sso/sessions.mjs';
+import { readPublicAccountOptions } from './public-account-options.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const DATA_DIR = process.env.KODEX_DATA_DIR || fileURLToPath(new URL('./data', import.meta.url));
@@ -37,6 +38,10 @@ const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const LMS_PROGRESS_FILE = path.join(DATA_DIR, 'lms-progress.json');
 const SEED_FILE = path.join(ROOT, 'packages/game-data/data.js');
 const PORT = Number(process.env.PORT) || 4173;
+const publicAccountOptions = readPublicAccountOptions(process.env, ROOT, DATA_DIR);
+const publicAccountHandler = publicAccountOptions
+  ? (await import('./public/accounts.mjs')).createPublicAccountHandler(publicAccountOptions)
+  : null;
 
 async function readSeedCaseIds() {
   try {
@@ -398,6 +403,17 @@ function sendJson(res, code, obj) {
 }
 
 async function handleApi(req, res, pathname, query) {
+  if (pathname.startsWith('/api/public/')) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (pathname === '/api/public/config' && req.method === 'GET') {
+      sendJson(res, 200, { accountsEnabled: Boolean(publicAccountHandler) });
+      return true;
+    }
+    if (publicAccountHandler && await publicAccountHandler(req, res)) return true;
+    sendJson(res, 404, { error: 'Раздел недоступен' });
+    return true;
+  }
+
   const studioRoute = pathname.startsWith('/api/content/') ||
     (pathname === '/api/content' && query.get('all') === '1') ||
     pathname === '/api/generate-draft' || pathname === '/api/analytics';
