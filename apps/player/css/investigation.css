@@ -44,3 +44,13 @@
 .story-result { max-width:100%; min-width:0; margin:5px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .story-chart { width:100%; min-width:0; }
 .story-chart svg { max-width:100%; height:auto; }
+
+.story-scene {
+  border-inline-start:2px solid var(--accent-border);
+  padding:0 0 0 12px;
+  margin-bottom:12px;
+  overflow-wrap:anywhere;
+}
+.story-scene summary { cursor:pointer; padding:4px 0; color:var(--text-1); }
+.story-scene p, .story-aftermath p { margin:6px 0 0; line-height:1.55; }
+.story-aftermath { margin:12px 0; overflow-wrap:anywhere; }

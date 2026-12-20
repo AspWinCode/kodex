@@ -9,7 +9,7 @@ function load() {
     sfx() {}, logGameEvent() {}, checkAchievements: () => [],
     isRetiredDrill: () => false });
   for (const file of ['packages/game-data/data.js', 'apps/player/js/investigation-content.js',
-    'apps/player/js/investigation-tasks.js', 'apps/player/js/state.js', 'apps/player/js/investigation.js']) {
+    'apps/player/js/investigation-scenes.js', 'apps/player/js/investigation-tasks.js', 'apps/player/js/state.js', 'apps/player/js/investigation.js']) {
     vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), box);
   }
   vm.runInContext('installInvestigationTasks(CASES)', box);
@@ -65,4 +65,25 @@ test('working a rewritten case neither overwrites an old answer nor repeats its 
   assert.equal(box.legacyStoryCaseState(c.id).code, 'old');
   assert.equal(box.caseState(c.id).code, 'new');
   assert.equal(vm.runInContext('S.agent.credits',box), 99);
+});
+
+test('every practice has a unique opening, briefing and post-check story beat', () => {
+  const box = load();
+  const cases = box.playableSequence();
+  const ids = vm.runInContext('Object.keys(INVESTIGATION_SCENES)', box);
+  assert.deepEqual([...ids].sort(), Array.from(cases, c => c.id).sort());
+  for (const key of ['hook', 'brief', 'after']) {
+    assert.equal(new Set(cases.map(c => c.storyScene?.[key])).size, 53);
+  }
+  for (const c of cases) {
+    assert.equal(c.anno, c.storyScene.hook);
+    assert.ok(c.storyScene.brief.length >= 100);
+    assert.ok(c.storyScene.after.length >= 45);
+    assert.equal(c.briefing[1].text, c.storyScene.brief);
+    assert.equal(c.briefing[2].text, c.task);
+  }
+  const last = cases.at(-1);
+  assert.equal(last.id, 'case-040');
+  assert.match(last.storyScene.after, /финальный отчёт/);
+  assert.ok(cases.every(c => !/Марина|З-31|Z-31/.test(c.storyScene.hook + c.storyScene.brief + c.storyScene.after)));
 });
