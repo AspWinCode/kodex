@@ -68,7 +68,7 @@ function calcCaseReward(c) {
 // Модули 1 и 2 объединены в один значок «Стажёр раскрыт» (mod-12): дела
 // проходятся последовательно, поэтому к моменту закрытия модуля 2 модуль 1
 // уже закрыт — проверка на module 2 достаточна.
-const MODULE_BADGE = { 2: 'mod-12', 3: 'mod-3', 4: 'mod-4', 5: 'mod-5', 6: 'mod-6', 7: 'mod-7', 8: 'mod-8', 9: 'mod-9' };
+const MODULE_BADGE = { 2: 'mod-12', 3: 'mod-3', 4: 'mod-4', 6: 'mod-6', 7: 'mod-7', 8: 'mod-8', 9: 'mod-9' };
 
 function checkAchievements(c, cs) {
   const earned = ['first-case'];

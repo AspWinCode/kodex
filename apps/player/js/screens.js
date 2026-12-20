@@ -1576,7 +1576,7 @@ function renderTerminal(root, tab) {
     </div>
     <div class="section-title" style="margin:26px 0 12px">Значки отличия</div>
     <div class="badges-grid" style="max-width:720px">
-      ${BADGES.map(b => {
+      ${BADGES.filter(b => b.id !== 'mod-5' || S.agent.badges.includes(b.id)).map(b => {
       const got = S.agent.badges.includes(b.id);
       return `<div class="card badge-tile ${got ? '' : 'locked'}" title="${esc(b.cond)}">
           <span class="icon">${got ? b.icon : '❔'}</span><span class="name">${esc(b.name)}</span>
