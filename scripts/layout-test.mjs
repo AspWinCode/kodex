@@ -227,7 +227,7 @@ test('a passed checkpoint feeds the board, but an archived completion does not',
   } finally { await page.close(); }
 });
 
-test('a learner opens the prologue, sees the full first scene, retries, and moves straight to scene two', async () => {
+test('a learner retries, solves the first three scenes, and sees the early finding', async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
   try {
     await page.addInitScript(() => {
@@ -240,9 +240,12 @@ test('a learner opens the prologue, sees the full first scene, retries, and move
       requests++;
       // Only run our fixed smoke-test snippets, not arbitrary submitted code.
       const body = route.request().postDataJSON();
-      const code = requests === 1 ? 'print("неверная строка")' : 'print("Проверка каталога")';
+      const code = [
+        'print("неверная строка")', 'print("Проверка каталога")',
+        'print("Зал: " + hall)', 'print(first_note)\nprint(second_note)',
+      ][requests - 1];
       assert.equal(body.code.trim(), code);
-      const run = spawnSync('python3', ['services/python-runner/harness.py'], {
+      const run = spawnSync(process.env.PLAYWRIGHT_PYTHON_EXECUTABLE || 'python3', ['services/python-runner/harness.py'], {
         cwd, encoding:'utf8', input:JSON.stringify({ ...body, code }), timeout:5000,
       });
       assert.equal(run.status, 0, run.stderr);
@@ -279,7 +282,17 @@ test('a learner opens the prologue, sees the full first scene, retries, and move
     assert.match(await page.locator('.story-scene').innerText(), /Сцена 2 из 53/i);
     await page.reload();
     await page.getByRole('heading', { name:'Зал проверки' }).waitFor();
-    assert.equal(requests, 2);
+    await enterCode('print("Зал: " + hall)');
+    await page.getByRole('button', { name:'Отправить на проверку' }).click();
+    await page.getByRole('button', { name:'Следующая сцена' }).click();
+    await page.getByRole('heading', { name:'Две карточки журнала' }).waitFor();
+    await enterCode('print(first_note)\nprint(second_note)');
+    await page.getByRole('button', { name:'Отправить на проверку' }).click();
+    await page.getByRole('region', { name:'Что изменилось в деле' })
+      .getByText('Первая находка: снимок каталога сохранился.', { exact:false }).waitFor();
+    await page.getByRole('button', { name:'Следующая сцена' }).click();
+    await page.getByRole('heading', { name:'Полный снимок каталога' }).waitFor();
+    assert.equal(requests, 4);
     const state = await page.evaluate(() => JSON.parse(localStorage.getItem('kodex-player-v1')));
     assert.equal(state.investigationStarted, true);
     assert.equal(state.storyCases['case-a01'].status, 'solved');
@@ -346,4 +359,78 @@ test('the 53 scenes form a single click-through campaign ending at the verdict',
     await page.getByRole('heading', { name:'Тайна раскрыта' }).waitFor();
     assert.equal(requests, 53);
   } finally { await page.close(); }
+});
+
+test('fresh mobile players can skip the intro, tap the editor, and retain a draft', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 680 }, isMobile: true, hasTouch: true });
+  try {
+    await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Пропустить заставку' }).click();
+    await page.getByRole('button', { name: 'Принять приглашение' }).click();
+    await page.locator('#kx-name').fill('Новый агент');
+    await page.getByRole('button', { name: 'Создать досье' }).click();
+    await page.getByRole('button', { name: 'К расследованию' }).click();
+    await page.getByRole('button', { name: 'Начать расследование' }).click();
+    await page.getByRole('button', { name: 'К редактору' }).tap();
+    const editor = page.locator('.CodeMirror');
+    const editable = editor.locator('.CodeMirror-code');
+    await editable.tap();
+    assert.equal(await editor.evaluate(el => el.CodeMirror.hasFocus()), true);
+    assert.ok((await bounds(page.locator('.bench-editor-col'))).height >= 220);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('print("Проверка каталога")');
+    await page.getByText('черновик сохранён', { exact: false }).waitFor();
+    await page.reload();
+    await editor.waitFor();
+    assert.equal(await editor.evaluate(el => el.CodeMirror.getValue()), 'print("Проверка каталога")');
+    await assertNoPageOverflow(page);
+  } finally { await page.close(); }
+});
+
+test('story case controls fit the first scene at narrow and tablet widths', async () => {
+  for (const width of [320, 390, 767, 768, 800, 900, 1366]) {
+    const page = await browser.newPage({ viewport: { width, height: width <= 390 ? 680 : 850 }, reducedMotion: 'reduce' });
+    try {
+      await page.addInitScript(() => {
+        if (!localStorage.getItem('kodex-player-v1')) {
+          localStorage.setItem('kodex-player-v1', JSON.stringify({ loggedIn:true, onboarded:true }));
+        }
+      });
+      await page.goto(origin + '/apps/player/#/investigation/prologue', { waitUntil:'domcontentloaded' });
+      await page.getByRole('button', { name:'Начать расследование' }).click();
+      await page.locator('.CodeMirror').waitFor();
+      await page.getByRole('button', { name:'Покинуть кабинет' }).click({ trial: true });
+      const stage = await bounds(page.locator('.stagebar'));
+      for (const button of await page.locator('.stagebar button').all()) {
+        const box = await bounds(button);
+        assert.ok(box.x >= 0 && box.x + box.width <= width + 1);
+        assert.ok(box.y + box.height <= stage.y + stage.height + 1);
+      }
+      const col = await bounds(page.locator('.bench-editor-col'));
+      const editor = await bounds(page.locator('.CodeMirror'));
+      const helper = await bounds(page.getByRole('button', { name: 'Джарвисмен', exact: true }));
+      assert.ok(editor.height >= 219 && col.y + col.height + 1 >= editor.y + editor.height,
+        `Editor at ${width}px must fit its column: ${JSON.stringify({ editor, col })}`);
+      if (width >= 768) assert.ok(helper.x + helper.width <= editor.x);
+      await assertNoPageOverflow(page);
+      await page.getByRole('button', { name:'Черновой прогон' }).click({ trial:true });
+      await page.getByRole('button', { name:'Отправить на проверку' }).click({ trial:true });
+      if (width === 768) {
+        let run = 0;
+        await page.route('**/api/run', async route => {
+          const { evidence } = route.request().postDataJSON();
+          run += 1;
+          await route.fulfill({ json: { compileError:null, lastResult:null,
+            results:evidence.map(row => ({ evidenceId:row.id, pass:run > 1 })) } });
+        });
+        await page.getByRole('button', { name:'Отправить на проверку' }).click();
+        await page.getByRole('button', { name:'Вернуться на верстак' }).waitFor();
+        await assertNoPageOverflow(page);
+        await page.getByRole('button', { name:'Вернуться на верстак' }).click();
+        await page.getByRole('button', { name:'Отправить на проверку' }).click();
+        await page.getByRole('region', { name:'Что изменилось в деле' }).waitFor();
+        await assertNoPageOverflow(page);
+      }
+    } finally { await page.close(); }
+  }
 });

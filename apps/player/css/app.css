@@ -182,7 +182,7 @@ a:hover { text-decoration: underline; }
 
 /* лента этапов дела */
 .stagebar {
-  height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 4px;
+  min-height: 48px; flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
   padding: 0 24px; background: var(--bg-surface); border-bottom: 1px solid var(--border);
 }
 .stagebar-case { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-right: 20px; letter-spacing: .04em; }
@@ -198,6 +198,11 @@ a:hover { text-decoration: underline; }
 .stage-step.is-clickable:hover { background: var(--bg-overlay); color: var(--text-1); }
 .stage-sep { color: var(--text-3); opacity: .4; }
 .stagebar-exit { margin-left: auto; }
+@media (max-width: 1050px) {
+  .stagebar { padding: 5px 12px; column-gap: 3px; }
+  .stagebar-case { margin-right: 4px; }
+  .stage-step { gap: 3px; padding: 6px 7px; }
+}
 
 /* ============ карточки ============ */
 .card {
@@ -386,6 +391,7 @@ a:hover { text-decoration: underline; }
   background: rgba(10,15,18,.62); border: 1px solid var(--border); border-radius: var(--r-m);
   backdrop-filter: blur(6px); box-shadow: 0 0 40px rgba(0,0,0,.4), inset 0 0 24px rgba(0,255,171,.03);
 }
+.kx-terminal-skip { margin-top: 10px; }
 .kx-term-prefix { color: var(--text-3); }
 .kx-cursor { display: inline-block; width: 8px; height: 15px; background: var(--accent); vertical-align: middle; margin-left: 2px; animation: blink .9s steps(1) infinite; box-shadow: 0 0 8px var(--accent); }
 .kx-letter, .kx-form-panel, .kx-welcome-panel {
@@ -402,9 +408,14 @@ a:hover { text-decoration: underline; }
   opacity: 0; transform: translateY(6px); animation: kxLineIn .9s var(--ease) forwards;
 }
 @keyframes kxLineIn { to { opacity: 1; transform: translateY(0); } }
-.kx-letter-sign { margin-top: 24px; font-family: var(--font-serif); font-style: italic; color: var(--text-2); opacity: 0; animation: kxLineIn .9s var(--ease) 2.3s forwards; }
-.kx-btn-row { margin-top: 36px; display: flex; justify-content: center; opacity: 0; animation: kxLineIn 1s var(--ease) 2.6s forwards; }
-.kx-btn-row.kx-fast { animation-delay: 1.6s; }
+.kx-letter-sign { margin-top: 24px; font-family: var(--font-serif); font-style: italic; color: var(--text-2); opacity: 0; animation: kxLineIn .5s var(--ease) .65s forwards; }
+.kx-btn-row { margin-top: 36px; display: flex; justify-content: center; opacity: 0; animation: kxLineIn .45s var(--ease) .7s forwards; }
+.kx-btn-row.kx-fast { animation-delay: .6s; }
+.kx-letter.kx-immediate :is(.kx-letter-body p, .kx-letter-sign, .kx-btn-row) { opacity: 1; transform: none; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .kx-panel, .kx-panel.kx-active, .kx-fade { transition: none; }
+  .kx-root :is(.kx-brand-title, .kx-letter-body p, .kx-letter-sign, .kx-btn-row, .kx-check, .kx-welcome-line) { opacity: 1; transform: none; animation: none; }
+}
 .kx-form-panel { text-align: center; }
 .kx-form-question { font-size: 1.3rem; font-family: var(--font-serif); margin-bottom: 34px; }
 .kx-input-line {
@@ -562,7 +573,7 @@ a:hover { text-decoration: underline; }
 .doc-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--border); }
 
 /* ============ верстак ============ */
-.bench { display: flex; flex-direction: column; height: 100%; gap: 0; max-width: 1280px; }
+.bench { display: flex; flex-direction: column; min-width: 0; gap: 0; max-width: 1280px; }
 .bench-top { display: flex; align-items: center; gap: 16px; padding: 10px 0 12px; flex-wrap: wrap; }
 .bench-task {
   background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-m);
@@ -571,7 +582,8 @@ a:hover { text-decoration: underline; }
 .bench-task:hover { border-color: var(--border-strong); }
 .bench-task.open { color: var(--text-1); }
 .bench-task .full { margin-top: 8px; line-height: 21px; }
-.bench-split { display: flex; gap: 14px; flex: 1; min-height: 0; }
+.bench-split { display: flex; gap: 14px; min-width: 0; }
+.bench-tools { display: flex; gap: 8px; flex-wrap: wrap; }
 .bench-editor-col { flex: 1; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-m); overflow: hidden; background: var(--bg-surface); }
 .bench-tab { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; color: var(--text-2); background: var(--bg-raised); }
 .bench-save { margin-left: auto; font-size: 10px; color: var(--text-3); }
@@ -582,8 +594,7 @@ a:hover { text-decoration: underline; }
 }
 
 /* ---------- CodeMirror (редактор Python на верстаке и полигоне) ---------- */
-.bench-editor-col .CodeMirror,
-.bench-editor-col + .CodeMirror { flex: 1; min-height: 220px; }
+.bench-editor-col .CodeMirror.cm-s-kodex { flex: none; height: clamp(220px, 34vh, 360px); min-height: 220px; }
 .CodeMirror.cm-s-kodex {
   height: 100%; font-family: var(--font-mono); font-size: 13.5px; line-height: 22px;
   background: var(--bg-base); color: #C9D6E3;
@@ -717,6 +728,12 @@ a:hover { text-decoration: underline; }
 /* The helper is outside the scroll shell; don't leave it above modal content. */
 body:has(#overlay-root > :is(.scrim, .doc-overlay)) #jarvis-root { display: none; }
 .jarvis-fab.has-note::after { content: ''; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg-base); }
+@media (min-width: 768px) {
+  body:has(.bench) .nav-foot { padding-bottom: 60px; }
+  body:has(.bench) .jarvis-fab { left: 10px; right: auto; bottom: 8px; width: 44px; height: 44px; transform: none; }
+  body:has(.bench) .jarvis-fab .core { transform: none; }
+  body:has(.bench) .jarvis-panel { left: 66px; right: auto; }
+}
 .jarvis-panel {
   position: fixed; right: 22px; bottom: 90px; z-index: 1060; width: 360px; max-width: calc(100vw - 44px);
   height: 520px; max-height: calc(100vh - 120px); background: var(--bg-raised); border: 1px solid var(--info-border);
@@ -914,6 +931,10 @@ body:has(#overlay-root > :is(.scrim, .doc-overlay)) #jarvis-root { display: none
   .casemap-hud { position: static; align-items: flex-start; margin-bottom: 8px; }
   .casemap-cta { position: sticky; bottom: 8px; }
   .bench-split { flex-direction: column; }
+  .bench-editor-col { flex: none; }
+  .bench-editor-col .CodeMirror.cm-s-kodex { height: 220px; }
+  .bench-footer { gap: 8px; }
+  .bench-meta { margin-left: 0; flex-wrap: wrap; gap: 8px 14px; }
   .bench-side.is-open { bottom: 56px; max-width: 100%; }
   .doc-paper { padding: 22px 18px; min-width: 0; }
   .doc-actions { flex-wrap: wrap; gap: 8px; }
@@ -927,7 +948,9 @@ body:has(#overlay-root > :is(.scrim, .doc-overlay)) #jarvis-root { display: none
   .archive-tabs .terminal-tab { min-width: 0; min-height: 44px; padding: 6px 2px; font-size: 11px; letter-spacing: .03em; overflow-wrap: anywhere; }
   .modal { padding: 18px; }
   .modal-actions { flex-wrap: wrap; }
-  .stagebar { overflow-x: auto; }
+  .stagebar { min-height: 0; padding: 4px 10px; }
+  .stage-sep { display: none; }
+  .stage-step, .stagebar-exit { min-height: 32px; }
   .kx-tour-pop { max-width: calc(100vw - 24px); }
 }
 

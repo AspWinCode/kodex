@@ -82,6 +82,10 @@ test('every practice has a unique opening, briefing and post-check story beat', 
     assert.equal(c.briefing[1].text, c.storyScene.brief);
     assert.equal(c.briefing[2].text, c.task);
   }
+  const firstFinding = cases[2];
+  assert.equal(firstFinding.id, 'case-a03');
+  assert.match(firstFinding.storyScene.after, /Первая находка: снимок каталога сохранился/);
+  assert.equal(Boolean(firstFinding.storyCheckpoint), false);
   const last = cases.at(-1);
   assert.equal(last.id, 'case-040');
   assert.match(last.storyScene.after, /финальный отчёт/);
