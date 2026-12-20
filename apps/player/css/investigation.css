@@ -51,6 +51,29 @@
   margin-bottom:12px;
   overflow-wrap:anywhere;
 }
-.story-scene summary { cursor:pointer; padding:4px 0; color:var(--text-1); }
+.story-scene h1 { margin:6px 0 0; }
+.investigation-feature { display:block; max-width:100%; }
+.investigation-prologue {
+  max-width:760px;
+  margin-inline:auto;
+  padding:clamp(16px, 4vw, 40px);
+  border-color:var(--accent-border);
+  overflow-wrap:anywhere;
+}
+.investigation-prologue h1 { margin:8px 0; }
+.investigation-prologue p { line-height:1.55; }
+.prologue-story p, .prologue-mission p { margin:12px 0; }
+.prologue-story blockquote {
+  border-inline-start:2px solid var(--accent);
+  margin:16px 0;
+  padding:8px 14px;
+  line-height:1.55;
+}
+.prologue-story blockquote span { display:block; margin-top:6px; }
+.prologue-mission { margin-top:20px; }
+.report-story-actions { margin-bottom:16px; }
+@media (max-width:480px) {
+  .investigation-prologue .btn, .report-story-actions .btn { max-width:100%; white-space:normal; }
+}
 .story-scene p, .story-aftermath p { margin:6px 0 0; line-height:1.55; }
 .story-aftermath { margin:12px 0; overflow-wrap:anywhere; }
