@@ -77,11 +77,13 @@ function loadState() {
 }
 
 function save() {
+  if (typeof publicProfile !== 'undefined' && publicProfile.active()) { publicProfile.sync(); return; }
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* offline-режим */ }
   if (S.lmsExternalRef) syncLmsProgress();
 }
 
 function resetState() {
+  if (typeof publicProfile !== 'undefined' && publicProfile.active()) { S = defaultState(); save(); return; }
   const ref = S.lmsExternalRef;
   localStorage.removeItem(STORE_KEY);
   S = defaultState();

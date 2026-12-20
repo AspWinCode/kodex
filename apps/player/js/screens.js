@@ -1587,6 +1587,8 @@ function renderReport(root, c) {
     const unfinished = next || activeCases()[0];
     const chapter = investigationProgress().find(row => row.module === c.module);
     const chapterEnd = chapter?.done && chapter.cases.at(-1)?.id === c.id;
+    if (c.id === 'case-a03') kodexBeta.mark('scene_3');
+    if (chapterEnd && chapter.number === 1) kodexBeta.mark('chapter_1');
 
     inner.innerHTML = `
       <div class="mono-s t3">${c.storyScene ? 'РАССЛЕДОВАНИЕ · РЕШЕНИЕ ПРИНЯТО' : 'ПРИКАЗ ПО АГЕНТСТВУ'} // ${esc(c.num)}</div>
@@ -1601,6 +1603,7 @@ function renderReport(root, c) {
         ${unfinished?.storyScene ? '<button class="btn btn-primary btn-l" id="next-case">Следующая сцена</button>' : '<button class="btn btn-primary btn-l" data-go="/investigation?final=1">Собрать финальный отчёт</button>'}
         <button class="btn btn-ghost" data-go="/hub">В оперативный центр</button>
       </div>` : ''}
+      ${chapterEnd && chapter.number === 1 ? kodexBeta.link('chapter') : ''}
       <div style="display:flex;flex-direction:column;gap:12px">
         <div class="card reward-card" style="animation-delay:.1s"><span style="font-size:24px">🪙</span>
           <div><div class="heading-s">Кредиты</div><div class="body-s t3">за раскрытие дела</div></div>
@@ -1620,6 +1623,8 @@ function renderReport(root, c) {
         <button class="btn ${unfinished ? 'btn-secondary' : 'btn-primary btn-l'}" data-go="/hub">В оперативный центр</button>`}
         <button class="btn btn-ghost" data-go="/archive/${c.id}">Пересмотреть дело</button>
       </div>`;
+    if (c.id === 'case-a03' && publicAccountUI.beta()) publicAccountUI.banner(inner);
+    kodexBeta.bind(inner);
     bindCommon(inner);
     const nextButton = inner.querySelector('#next-case');
     if (nextButton) nextButton.onclick = c.storyScene ? openInvestigationStep : () => beginPlayableCase(next.id, 'brief');

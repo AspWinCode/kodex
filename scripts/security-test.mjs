@@ -31,7 +31,7 @@ test('student isolation and Studio authorization', async () => {
   const child = spawn(process.execPath, ['services/content-api/server.mjs'], {
     env: { ...process.env, NODE_ENV: 'test', PORT: String(port), KODEX_DATA_DIR: dir,
       SSO_KODEX_SHARED_SECRET: secret, STUDIO_API_TOKEN: 'test-studio-token',
-      LMS_PROGRESS_SYNC_URL: 'http://127.0.0.1:' + lms.address().port },
+      LMS_PROGRESS_SYNC_URL: 'http://127.0.0.1:' + lms.address().port, KODEX_PUBLIC_ACCOUNTS_ENABLED: '0', KODEX_PUBLIC_BETA_ENABLED: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {
@@ -41,6 +41,11 @@ test('student isolation and Studio authorization', async () => {
     ]);
     const base = 'http://127.0.0.1:' + port;
     const request = (url, options) => fetch(base + url, options);
+    const config = await request('/api/public/config');
+    assert.equal(config.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await config.json(), { accountsEnabled: false, betaEnabled: false });
+    assert.equal((await request('/api/public/auth/me')).status, 404);
+    assert.equal((await request('/api/public/progress')).status, 404);
     const enc = x => Buffer.from(JSON.stringify(x)).toString('base64url');
     const header = enc({ alg: 'HS256' });
     const payload = enc({ iss: 'tirskix-lms', aud: 'kodex', external_ref: 'lp-student-1',

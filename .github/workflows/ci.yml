@@ -35,3 +35,6 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Check responsive layout
         run: node --test scripts/layout-test.mjs
+
+      - name: Check external account registration and progress
+        run: node --test scripts/public-account-browser-test.mjs

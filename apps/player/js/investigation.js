@@ -144,6 +144,7 @@ function investigationCard() {
 }
 
 function renderInvestigationPrologue(root) {
+  kodexBeta.mark('prologue');
   const started = Boolean(S.investigationStarted);
   const next = currentInvestigationCase();
   const pastWork = Object.values(S.storyCases || {}).some(c => c.status === 'active' || c.status === 'solved');
@@ -152,6 +153,7 @@ function renderInvestigationPrologue(root) {
       <p class="section-title">Сквозное расследование · Пролог</p>
       <h1 class="display-l" id="prologue-title" tabindex="-1">${esc(INVESTIGATION_TITLE)}</h1>
       <p class="t3">Выставочный зал. До финального показа остался час.</p>
+      ${publicAccountUI.beta() ? '<p class="body-s">Все 53 сцены бесплатны в бете. Начать можно без регистрации.</p>' : ''}
     </header>
     <div class="prologue-story">
       <p>Павел, дежурный техник, проверяет большой экран перед открытием дверей. На месте трёх ученических проектов пустые ячейки. Ещё недавно карточки были на экране. Теперь никто не знает, куда исчезли работы и можно ли успеть вернуть их к показу.</p>
@@ -171,8 +173,14 @@ function renderInvestigationPrologue(root) {
   </article>`;
   bindCommon(root);
   root.querySelector('#investigation-enter').onclick = () => {
+    if (!S.onboarded && (publicAccountUI.beta() || publicAccountUI.allowed())) {
+      S.loggedIn = true;
+      S.onboarded = true;
+      S.agent.callsign ||= 'АГЕНТ';
+    }
     S.investigationStarted = true;
     save();
+    kodexBeta.mark('start');
     openInvestigationStep();
   };
   root.querySelector('#prologue-title').focus({ preventScroll: true });
@@ -238,6 +246,10 @@ function renderInvestigation(root) {
         </form>` : '<p class="body-s t2">Отчёт откроется после завершения всех практик кампании.</p>'}
     </section>
   </section>`;
+  if (completed && publicAccountUI.beta()) {
+    root.querySelector('.investigation-final').insertAdjacentHTML('afterend', kodexBeta.link('final'));
+    kodexBeta.bind(root);
+  }
   bindCommon(root);
   root.querySelector('#board-investigation-continue')?.addEventListener('click', openInvestigationStep);
   root.querySelector('#investigation-report')?.addEventListener('submit', event => {
@@ -250,6 +262,7 @@ function renderInvestigation(root) {
       return;
     }
     S.investigationComputedReport = answers;
+    kodexBeta.mark('final');
     save();
     renderInvestigation(root);
     const title = root.querySelector('#investigation-final-title');
