@@ -1,0 +1,186 @@
+'use strict';
+
+const INVESTIGATION_TITLE = 'Дело о пропавшем финале';
+const INVESTIGATION_OPENING = 'За час до финала выставки из каталога исчезли три ученических проекта. Павел, техник, последним дежурил у экрана. Но дежурство ещё не улика. Выясните, куда делись работы, кто изменил их статус и зачем.';
+const INVESTIGATION_CHAPTERS = [
+  { module: 1, title: 'Пустые места', question: 'Какие проекты исчезли из каталога?', clue: 'В списке финалистов были проекты П-04, П-09 и П-12. После обновления именно эти три карточки перестали показываться. Остальные видны.' },
+  { module: 2, title: 'Ложный след', question: 'Пропали сами работы или только их карточки?', clue: 'Сверка до и после обновления: файлы всех трёх проектов на месте. Исчезли только публичные карточки. Версия о потере файлов не подтверждается.' },
+  { module: 3, title: 'Общая ведомость', question: 'Что объединяет три проекта?', clue: 'П-04, П-09 и П-12 вошли в одну ведомость В-17. У других финалистов номера ведомостей отличаются.' },
+  { module: 4, title: 'Проверка статуса', question: 'Куда ушли карточки?', clue: 'До обновления: «Опубликовано». После: «Черновик». Независимая повторная проверка дала тот же результат для всех трёх проектов. Работы не удаляли.' },
+  { module: 6, title: 'Три записи, одно действие', question: 'Проекты меняли по одному или вместе?', clue: 'У каждой строки одинаковый номер события С-208. В журнале это одно действие «перевести В-17 в черновики», а не три независимые правки.' },
+  { module: 7, title: 'Время не алиби', question: 'Что можно доказать по времени событий?', clue: 'Изменения укладываются в один короткий интервал после 09:00. Это согласуется с одним действием, но время дежурства не устанавливает автора. Нужна запись о том, кто подтвердил С-208.' },
+  { module: 8, title: 'Подтверждённое действие', question: 'Кто подтвердил перенос и что к этому привело?', clue: 'Журнал С-208: перенос В-17 подтвердила Марина, куратор. К событию привязана более ранняя заявка З-31: у двух карточек ведомости перепутаны имена авторов.' },
+  { module: 9, title: 'Картина целиком', question: 'Какая версия объясняет все улики сразу?', clue: '08:54 — заявка З-31 о перепутанных авторах; 09:03 — Марина переводит В-17 в черновики; 09:05 — Павел замечает пустые карточки. Наблюдатель и инициатор — разные люди.' },
+];
+
+// Use stable IDs: the display title/order can be configured through Studio.
+const INVESTIGATION_MISSIONS = {
+  'case-a01': 'Выведите строку без лишних знаков. Так выглядит первая строка сводки.',
+  'case-a02': 'Подставьте имя из записи вместо ручной перепечатки.',
+  'case-a03': 'Разбейте сводку на строки, чтобы две записи не сливались.',
+  'case-b01': 'Потренируйтесь сверять точный вывод: проверяйте число, пробелы и знаки.',
+  'case-b02': 'Выведите состав списка: важна каждая запись, а не только общий счёт.',
+  'case-b03': 'Подготовьте единый формат карточки, чтобы сравнить сведения из разных списков.',
+  'case-b04': 'Выведите отдельные показатели в строгом порядке.',
+  'case-b05': 'Составьте короткий отчёт из нескольких строк.',
+  'case-b06': 'Проверьте длину строки, чтобы замечать неполные записи.',
+  'case-b07': 'Приведите подписи к единому виду перед сопоставлением.',
+  'case-b08': 'Найдите запись по её позиции, не перепутав индекс с порядковым номером.',
+  'case-b09': 'Проверьте простое правило отбора перед сверкой каталога.',
+  'case-b10': 'Сопоставьте два признака: одного совпадения ещё недостаточно.',
+  'case-b11': 'Отработайте корректировку исходного числа до публикации сводки.',
+  'case-b12': 'Отследите изменение счётчика после добавления новых записей.',
+  'case-b13': 'Соберите имя, место и время в три строки такого же формата, как в журнале.',
+  'case-b14': 'Проверьте, какие данные подходят для подсчёта, а какие нужно преобразовать.',
+  'case-b15': 'Сведите результаты нескольких операций в итоговую запись.',
+  'case-001': 'Отработайте обработку строки по заданному правилу перед сравнением записей.',
+  'case-002': 'Разберите, как условие помогает обойти пропущенную запись.',
+  'case-004': 'Проверьте значения ровно на границе фильтра, а не только выше и ниже.',
+  'case-005': 'Найдите первый сбой в последовательности и зафиксируйте его индекс.',
+  'case-006': 'Сравните два списка и проверьте, как на результат влияют повторные записи.',
+  'case-003': 'Соберите записи по одному признаку, не теряя отдельные элементы архива.',
+  'case-007': 'Обработайте неполные карточки: отсутствие поля само по себе не доказательство.',
+  'case-008': 'Сведите ряд показаний к диапазону и проверьте крайние значения.',
+  'case-009': 'Соберите два связанных значения в одну запись, пригодную для ведомости.',
+  'case-010': 'Найдите упоминания в заметках, сохраняя исходный порядок.',
+  'case-011': 'Отберите нужные записи по признаку, не меняя исходные данные.',
+  'case-019': 'Используйте неизменяемую пару значений как единый ориентир в записи.',
+  'case-020': 'Удалите повторы и отсортируйте имена, чтобы отчёты можно было сравнить.',
+  'case-015': 'Задайте обычное значение параметра, оставив возможность передать другое.',
+  'case-016': 'Выделите маленькую повторяемую операцию во вложенную функцию.',
+  'case-017': 'Потренируйте базовый случай рекурсии: проверка должна завершаться предсказуемо.',
+  'case-018': 'Обойдите вложенные записи так, чтобы не потерять дочерние ветки.',
+  'case-021b': 'Проверьте, что повторный вызов не обнуляет общий итог.',
+  'case-025': 'Соберите в досье несколько проверок, которые раньше делали по отдельности.',
+  'case-027': 'Отберите подтверждённые записи, не отбрасывая их дочерние связи.',
+  'case-012': 'Получите числовую сводку ряда вместо ручного перебора.',
+  'case-028': 'Выделите нужный отрезок наблюдений и проверьте обе границы среза.',
+  'case-029': 'Разложите показания по строкам и столбцам, сохранив порядок.',
+  'case-030': 'Отфильтруйте измерения: превышение порога ещё не доказывает причину.',
+  'case-031': 'Сделайте выборку воспроизводимой, чтобы другой ученик мог повторить проверку.',
+  'case-013': 'Найдите строку таблицы по показателю и извлеките соответствующее поле.',
+  'case-032': 'Сверьте среднее и границы ряда перед сопоставлением ведомостей.',
+  'case-033': 'Оставьте строки, которые удовлетворяют правилу отбора.',
+  'case-034': 'Отсортируйте записи, чтобы видеть приоритет проверки.',
+  'case-035': 'Прочитайте ведомость как таблицу и проверьте итог по столбцу.',
+  'case-036': 'Сгруппируйте строки по куратору, не смешивая участников.',
+  'case-037': 'Соберите сводку по группам, не делая вывод только из одной строки.',
+  'case-038': 'Сравните группы на диаграмме: различие в нагрузке не доказывает авторство.',
+  'case-039': 'Постройте линию событий, чтобы разделить действие и последующее наблюдение.',
+  'case-040': 'Покажите распределение наблюдений: форма графика помогает проверять, но не заменяет документы.',
+};
+
+const INVESTIGATION_QUESTIONS = [
+  { key: 'who', label: 'Кто перевёл карточки в черновики?', correct: 'curator',
+    options: [['tech', 'Павел, техник'], ['curator', 'Марина, куратор'], ['volunteer', 'Лера, волонтёр']] },
+  { key: 'what', label: 'Что произошло с проектами?', correct: 'sheet',
+    options: [['erase', 'Файлы всех финалистов удалили'], ['unchanged', 'В каталоге ничего не менялось'], ['sheet', 'Три карточки из В-17 перевели в черновики']] },
+  { key: 'why', label: 'Что подтверждает причину переноса?', correct: 'authors',
+    options: [['authors', 'В заявке З-31 до переноса зафиксировали перепутанных авторов'], ['shift', 'Павел дежурил в этот день'], ['chart', 'На графике есть группа близких отметок']] },
+];
+
+function investigationProgress(sequence = playableSequence(), solvedCase = c => caseStatus(c) === CASE_STATE.SOLVED) {
+  let priorDone = true;
+  return INVESTIGATION_CHAPTERS.map((chapter, i) => {
+    const cases = sequence.filter(c => c.module === chapter.module);
+    const solved = cases.filter(solvedCase).length;
+    const done = priorDone && cases.length > 0 && solved === cases.length;
+    const row = { ...chapter, number: i + 1, cases, solved, done, unlocked: priorDone };
+    priorDone = done;
+    return row;
+  });
+}
+
+function investigationReportReady(progress, sequence = playableSequence(), solvedCase = c => caseStatus(c) === CASE_STATE.SOLVED) {
+  return progress.length === INVESTIGATION_CHAPTERS.length && progress.every(row => row.done) &&
+    sequence.length > 0 && sequence.every(solvedCase);
+}
+
+function investigationReportValid(answers) {
+  return INVESTIGATION_QUESTIONS.every(q => answers?.[q.key] === q.correct);
+}
+
+function investigationCard() {
+  const chapters = investigationProgress();
+  const found = chapters.filter(c => c.done).length;
+  return `<section class="card investigation-entry" aria-labelledby="investigation-home-title">
+    <div><div class="section-title">Сквозное расследование · ${found}/${chapters.length} улик</div>
+      <h2 class="display-m" id="investigation-home-title">${esc(INVESTIGATION_TITLE)}</h2>
+      <p class="body-s t2">${found === chapters.length ? 'Сведите найденные улики в финальный отчёт.' : 'Три работы исчезли из каталога. Кто изменил их статус и зачем?'}</p></div>
+    <button class="btn btn-secondary btn-s" data-go="/investigation">Доска расследования</button>
+  </section>`;
+}
+
+function renderInvestigationContext(root, c) {
+  const chapter = investigationProgress().find(row => row.module === c.module);
+  if (!chapter || !chapter.unlocked || !chapter.cases.some(item => item.id === c.id)) return;
+  const index = chapter.cases.findIndex(item => item.id === c.id) + 1;
+  const mission = INVESTIGATION_MISSIONS[c.id] || 'Отработайте этот приём на учебных данных, прежде чем сверять материалы главы.';
+  const card = el(`<aside class="card investigation-context" aria-label="Связь со сквозным расследованием">
+    <div><div class="section-title">Глава ${chapter.number} · Практика ${index}/${chapter.cases.length}</div>
+    <strong>${esc(chapter.title)}: ${esc(chapter.question)}</strong>
+    <p class="body-s t2">${esc(mission)}</p></div>
+    <button class="btn btn-ghost btn-s" data-go="/investigation">Доска расследования</button>
+  </aside>`);
+  root.prepend(card);
+  bindCommon(card);
+}
+
+function renderInvestigation(root) {
+  const progress = investigationProgress();
+  const ready = investigationReportReady(progress);
+  const completed = ready && investigationReportValid(S.investigationReport);
+  const next = activeCases()[0] || nextPlayableCase();
+  root.innerHTML = `<section class="investigation-board" aria-labelledby="investigation-title">
+    <header class="card investigation-intro">
+      <div class="section-title">Архив выставки · ${progress.filter(row => row.done).length} из ${progress.length} улик</div>
+      <h1 class="display-l" id="investigation-title">${esc(INVESTIGATION_TITLE)}</h1>
+      <p class="t2">${esc(INVESTIGATION_OPENING)}</p>
+      <p class="body-s t2">В практиках используйте учебные данные. После каждой главы открывается материал выставки. Выводы здесь опираются на эти материалы, а не на имена из тренировочных примеров.</p>
+      <div class="investigation-actions">
+        ${next ? (caseStatus(next) === CASE_STATE.ACTIVE ?
+          `<button class="btn btn-primary" data-go="/case/${esc(next.id)}/${esc(stageRoute(caseState(next.id)))}">Продолжить практику</button>` :
+          `<button class="btn btn-primary" data-case="${esc(next.id)}">Открыть следующую практику</button>`) : ''}
+        <button class="btn btn-ghost btn-s" data-go="/hub">В оперативный центр</button>
+      </div>
+    </header>
+    <ol class="investigation-chapters">
+      ${progress.map(row => `<li class="card investigation-chapter ${row.done ? 'is-confirmed' : ''}">
+        <div class="section-title">Глава ${row.number} · ${esc(moduleName(row.module))}</div>
+        <h2 class="heading-s">${esc(row.title)}</h2>
+        <div class="body-s t2">${row.done ? esc(row.clue) : row.unlocked ? esc(row.question) : 'Откроется после предыдущей главы.'}</div>
+        <span class="badge ${row.done ? 'badge-accent' : 'badge-neutral'}">${row.done ? 'Улика подтверждена' : row.unlocked ? `${row.solved}/${row.cases.length} практик` : 'Закрыто'}</span>
+      </li>`).join('')}
+    </ol>
+    <section class="card investigation-final" aria-labelledby="investigation-final-title">
+      <h2 class="display-m" id="investigation-final-title">${completed ? 'Тайна раскрыта' : 'Финальный отчёт'}</h2>
+      ${completed ? `<p>Марина перевела три карточки ведомости В-17 в черновики, чтобы не опубликовать работы под чужими именами. Исходные файлы остались на месте. Павел заметил пустые карточки позже и не был инициатором.</p>
+        <p class="body-s t2">В отчёте сошлись три факта: запись С-208, список проектов В-17 и заявка З-31. Следующий шаг оргкоманды: исправить подписи, согласовать их с учениками и вернуть работы в каталог.</p>`
+        : ready ? `<p class="body-s t2">Соберите версию по документам. Ошибку можно исправить: финал не тратит попытки и не меняет награды.</p>
+        <form id="investigation-report">
+          ${INVESTIGATION_QUESTIONS.map(q => `<fieldset><legend>${esc(q.label)}</legend>
+            ${q.options.map(([value, label]) => `<label><input type="radio" name="${esc(q.key)}" value="${esc(value)}" required> ${esc(label)}</label>`).join('')}
+          </fieldset>`).join('')}
+          <button type="submit" class="btn btn-primary">Проверить версию</button>
+          <p role="status" id="investigation-feedback" tabindex="-1"></p>
+        </form>` : '<p class="body-s t2">Отчёт откроется после завершения всех практик кампании.</p>'}
+    </section>
+  </section>`;
+  bindCommon(root);
+  root.querySelector('#investigation-report')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const answers = Object.fromEntries(new FormData(event.currentTarget));
+    if (!investigationReportReady(investigationProgress()) || !investigationReportValid(answers)) {
+      const feedback = root.querySelector('#investigation-feedback');
+      feedback.textContent = 'Не все части версии подтверждены. Сверьте события, ведомость и заявку на доске.';
+      feedback.focus();
+      return;
+    }
+    S.investigationReport = answers;
+    save();
+    renderInvestigation(root);
+    const title = root.querySelector('#investigation-final-title');
+    title.tabIndex = -1;
+    title.focus();
+  });
+}

@@ -2,11 +2,12 @@
 // Optional system browser: PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium node scripts/layout-test.mjs
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import vm from 'node:vm';
 import { test, before, after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -126,3 +127,50 @@ for (const width of [320, 360, 390, 768, 1366]) {
     }
   });
 }
+
+test('investigation board withholds clues and saves the proven verdict', async () => {
+  const casesSource = await readFile(new URL('../packages/game-data/data.js', import.meta.url), 'utf8');
+  const scope = vm.createContext({});
+  vm.runInContext(casesSource, scope);
+  const ids = Array.from(vm.runInContext('CASES.filter(c => c.playable && !isRetiredCase(c)).map(c => c.id)', scope));
+  for (const [width, allSolved] of [[320, false], [1366, true]]) {
+    const page = await browser.newPage({ viewport: { width, height: 850 }, reducedMotion: 'reduce' });
+    try {
+      await page.addInitScript(({ allSolved, ids }) => {
+        if (localStorage.getItem('kodex-player-v1')) return;
+        const cases = Object.fromEntries((allSolved ? ids : [ids[0]]).map(id => [id, {
+          status: 'solved', stage: 'report', studied: [], code: 'print("Пример")', solvedAt: '2026-01-01', tries: 1,
+        }]));
+        localStorage.setItem('kodex-player-v1', JSON.stringify({
+          loggedIn: true, onboarded: true, tourDone: true, cases,
+        }));
+      }, { allSolved, ids });
+      await page.goto(origin + '/apps/player/#/hub', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Доска расследования' }).click();
+      await page.locator('.investigation-board').getByRole('heading', { name: 'Дело о пропавшем финале', level: 1 }).waitFor();
+      assert.equal(await page.locator('.investigation-chapters > li').count(), 8);
+      await assertNoPageOverflow(page);
+      if (!allSolved) {
+        assert.match(await page.locator('.investigation-board').innerText(), /0 из 8 улик/i);
+        assert.doesNotMatch(await page.locator('.investigation-board').innerText(), /Марина|З-31/);
+        assert.equal(await page.locator('#investigation-report').count(), 0);
+        await page.getByRole('button', { name: 'Открыть следующую практику' }).click();
+        await page.getByRole('button', { name: 'Сразу к заданию' }).click();
+        await page.getByRole('button', { name: 'Черновой прогон' }).waitFor();
+        assert.match(await page.locator('.investigation-context').innerText(), /Глава 1 · Практика 2\/18/i);
+      } else {
+        const submit = page.getByRole('button', { name: 'Проверить версию' });
+        await page.getByRole('radio', { name: 'Павел, техник' }).check();
+        await page.getByRole('radio', { name: 'Три карточки из В-17 перевели в черновики' }).check();
+        await page.getByRole('radio', { name: 'В заявке З-31 до переноса зафиксировали перепутанных авторов' }).check();
+        await submit.click();
+        await page.getByText('Не все части версии подтверждены.', { exact: false }).waitFor();
+        await page.getByRole('radio', { name: 'Марина, куратор' }).check();
+        await submit.click();
+        await page.getByRole('heading', { name: 'Тайна раскрыта' }).waitFor();
+        await page.reload();
+        await page.getByRole('heading', { name: 'Тайна раскрыта' }).waitFor();
+      }
+    } finally { await page.close(); }
+  }
+});

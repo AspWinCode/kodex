@@ -310,6 +310,7 @@ function renderHub(root) {
     <div class="hub-summary">СВОДКА НА ${now} // АГЕНТ <b>${esc(S.agent.callsign)}</b> // ${esc(rank.name.toUpperCase())} · МОДУЛЬ ${curMod} «${esc(moduleName(curMod).toUpperCase())}»</div>
     <div class="hub-main">
       ${mainBlock}
+      ${investigationCard()}
       ${programBlock}
     </div>
     <div class="hub-side">
@@ -1005,6 +1006,7 @@ function renderBriefing(root, c) {
     </div>
   </div>`;
 
+  renderInvestigationContext(root, c);
   const feed = root.querySelector('#brief-feed');
   const goalRows = root.querySelector('#goal-rows');
   const goals = [
@@ -1302,6 +1304,7 @@ function renderBench(root, c) {
       cs.attempts = 2; save();
     } else slot.innerHTML = '';
   }
+  renderInvestigationContext(root, c);
   bindCommon(root);
 }
 function fmtSec(s) { return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
@@ -1509,11 +1512,14 @@ function renderReport(root, c) {
     if (!already) { sfx('win'); const r = solveCase(c.id); promoted = r.promoted; rankAfter = r.rank; }
     const next = nextPlayableCase();
     const unfinished = next || activeCases()[0];
+    const chapter = investigationProgress().find(row => row.module === c.module);
+    const chapterEnd = chapter?.done && chapter.cases.at(-1)?.id === c.id;
 
     inner.innerHTML = `
       <div class="mono-s t3">ПРИКАЗ ПО АГЕНТСТВУ // ${esc(c.num)}</div>
       <div class="display-l">${unfinished ? (already ? 'Итог дела' : 'Награды агента') : 'Кампания завершена'}</div>
       ${unfinished ? '' : '<p class="t2">Все дела учебной программы раскрыты. Можно вернуться к пройденным делам или потренироваться на Полигоне.</p>'}
+      ${chapterEnd ? `<div class="card investigation-context"><div><div class="section-title">Глава ${chapter.number} закрыта · новая улика</div><p class="body-s t2">${esc(chapter.clue)}</p></div><button class="btn btn-secondary btn-s" data-go="/investigation">${unfinished ? "Открыть доску" : "Собрать финальный отчёт"}</button></div>` : ""}
       <div style="display:flex;flex-direction:column;gap:12px">
         <div class="card reward-card" style="animation-delay:.1s"><span style="font-size:24px">🪙</span>
           <div><div class="heading-s">Кредиты</div><div class="body-s t3">за раскрытие дела</div></div>

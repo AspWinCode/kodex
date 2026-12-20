@@ -9,7 +9,7 @@
     "services/*"
   ],
   "scripts": {
-    "check": "node scripts/check.mjs && node --test scripts/security-test.mjs scripts/turtle-retirement-test.mjs scripts/learning-ux-test.mjs",
+    "check": "node scripts/check.mjs && node --test scripts/security-test.mjs scripts/turtle-retirement-test.mjs scripts/learning-ux-test.mjs scripts/investigation-test.mjs",
     "start": "node services/content-api/server.mjs"
   },
   "engines": {
