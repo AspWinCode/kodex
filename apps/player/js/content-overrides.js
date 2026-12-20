@@ -159,4 +159,7 @@ function displayPythonError(raw) {
   return '';
 }
 
-window.__CONTENT_READY__ = applyStudioOverrides(CASES).then(() => refineLearnerCases(CASES));
+window.__CONTENT_READY__ = applyStudioOverrides(CASES).then(() => {
+  refineLearnerCases(CASES);
+  if (typeof installInvestigationTasks === 'function') installInvestigationTasks(CASES);
+});

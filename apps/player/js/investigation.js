@@ -3,9 +3,9 @@
 const INVESTIGATION_TITLE = 'Дело о пропавшем финале';
 const INVESTIGATION_OPENING = 'За час до финала выставки из каталога исчезли три ученических проекта. Павел, техник, последним дежурил у экрана. Но дежурство ещё не улика. Выясните, куда делись работы, кто изменил их статус и зачем.';
 const INVESTIGATION_CHAPTERS = [
-  { module: 1, title: 'Пустые места', question: 'Какие проекты исчезли из каталога?', clue: 'В списке финалистов были проекты П-04, П-09 и П-12. После обновления именно эти три карточки перестали показываться. Остальные видны.' },
-  { module: 2, title: 'Ложный след', question: 'Пропали сами работы или только их карточки?', clue: 'Сверка до и после обновления: файлы всех трёх проектов на месте. Исчезли только публичные карточки. Версия о потере файлов не подтверждается.' },
-  { module: 3, title: 'Общая ведомость', question: 'Что объединяет три проекта?', clue: 'П-04, П-09 и П-12 вошли в одну ведомость В-17. У других финалистов номера ведомостей отличаются.' },
+  { module: 1, title: 'Пустые места', question: 'Сколько мест в каталоге опустело?', clue: 'Сводка подтверждает, что после обновления карточек стало на три меньше. Их номера ещё предстоит установить.' },
+  { module: 2, title: 'Ложный след', question: 'Какие три карточки нужно искать в архиве?', clue: 'Сравнение двух каталогов даёт точные коды пропавших карточек. Теперь проверим файлы и ведомости этих проектов.' },
+  { module: 3, title: 'Общая ведомость', question: 'Что объединяет три проекта?', clue: 'Файлы пропавших проектов есть в архиве. Сверка показывает: три карточки относятся к одной ведомости, а не к трём независимым спискам.' },
   { module: 4, title: 'Проверка статуса', question: 'Куда ушли карточки?', clue: 'До обновления: «Опубликовано». После: «Черновик». Независимая повторная проверка дала тот же результат для всех трёх проектов. Работы не удаляли.' },
   { module: 6, title: 'Три записи, одно действие', question: 'Проекты меняли по одному или вместе?', clue: 'У каждой строки одинаковый номер события С-208. В журнале это одно действие «перевести В-17 в черновики», а не три независимые правки.' },
   { module: 7, title: 'Время не алиби', question: 'Что можно доказать по времени событий?', clue: 'Изменения укладываются в один короткий интервал после 09:00. Это согласуется с одним действием, но время дежурства не устанавливает автора. Нужна запись о том, кто подтвердил С-208.' },
@@ -79,13 +79,15 @@ const INVESTIGATION_QUESTIONS = [
     options: [['authors', 'В заявке З-31 до переноса зафиксировали перепутанных авторов'], ['shift', 'Павел дежурил в этот день'], ['chart', 'На графике есть группа близких отметок']] },
 ];
 
-function investigationProgress(sequence = playableSequence(), solvedCase = c => caseStatus(c) === CASE_STATE.SOLVED) {
+function investigationProgress(sequence = playableSequence(), solvedCase = c => caseStatus(c) === CASE_STATE.SOLVED,
+  proofFor = typeof readStoryProof === 'function' ? readStoryProof : undefined) {
   let priorDone = true;
   return INVESTIGATION_CHAPTERS.map((chapter, i) => {
     const cases = sequence.filter(c => c.module === chapter.module);
     const solved = cases.filter(solvedCase).length;
-    const done = priorDone && cases.length > 0 && solved === cases.length;
-    const row = { ...chapter, number: i + 1, cases, solved, done, unlocked: priorDone };
+    const output = proofFor?.(chapter.module);
+    const done = priorDone && cases.length > 0 && solved === cases.length && (!proofFor || output !== undefined);
+    const row = { ...chapter, number: i + 1, cases, solved, done, output, unlocked: priorDone };
     priorDone = done;
     return row;
   });
@@ -97,7 +99,12 @@ function investigationReportReady(progress, sequence = playableSequence(), solve
 }
 
 function investigationReportValid(answers) {
-  return INVESTIGATION_QUESTIONS.every(q => answers?.[q.key] === q.correct);
+  if (typeof storyProofInputs !== 'function') return INVESTIGATION_QUESTIONS.every(q => answers?.[q.key] === q.correct);
+  const proof = storyProofInputs();
+  const who = { 'Марина': 'curator', 'Павел': 'tech', 'Лера': 'volunteer' }[proof.signed?.[0]];
+  return who !== undefined && answers?.who === who &&
+    answers.what === 'sheet' && proof.missing?.length === 3 && proof.sheets?.[0] === 'V-17' && proof.drafts === 3 &&
+    answers.why === 'authors' && proof.signed?.[1] === 'Z-31';
 }
 
 function investigationCard() {
@@ -115,11 +122,13 @@ function renderInvestigationContext(root, c) {
   const chapter = investigationProgress().find(row => row.module === c.module);
   if (!chapter || !chapter.unlocked || !chapter.cases.some(item => item.id === c.id)) return;
   const index = chapter.cases.findIndex(item => item.id === c.id) + 1;
+  const prior = c.storyRevision ? storyPriorCheckpoint(c) : null;
   const mission = INVESTIGATION_MISSIONS[c.id] || 'Отработайте этот приём на учебных данных, прежде чем сверять материалы главы.';
   const card = el(`<aside class="card investigation-context" aria-label="Связь со сквозным расследованием">
     <div><div class="section-title">Глава ${chapter.number} · Практика ${index}/${chapter.cases.length}</div>
     <strong>${esc(chapter.title)}: ${esc(chapter.question)}</strong>
-    <p class="body-s t2">${esc(mission)}</p></div>
+    <p class="body-s t2">${esc(c.storyTopic || mission)}</p>
+    ${prior?.value === undefined ? '' : `<details><summary>Проверенные данные предыдущей главы</summary><pre class="story-result">${esc(storyOutcomeLabel(prior.value))}</pre></details>`}</div>
     <button class="btn btn-ghost btn-s" data-go="/investigation">Доска расследования</button>
   </aside>`);
   root.prepend(card);
@@ -129,26 +138,30 @@ function renderInvestigationContext(root, c) {
 function renderInvestigation(root) {
   const progress = investigationProgress();
   const ready = investigationReportReady(progress);
-  const completed = ready && investigationReportValid(S.investigationReport);
+  const completed = ready && investigationReportValid(S.investigationComputedReport);
   const next = activeCases()[0] || nextPlayableCase();
   root.innerHTML = `<section class="investigation-board" aria-labelledby="investigation-title">
     <header class="card investigation-intro">
       <div class="section-title">Архив выставки · ${progress.filter(row => row.done).length} из ${progress.length} улик</div>
       <h1 class="display-l" id="investigation-title">${esc(INVESTIGATION_TITLE)}</h1>
       <p class="t2">${esc(INVESTIGATION_OPENING)}</p>
-      <p class="body-s t2">В практиках используйте учебные данные. После каждой главы открывается материал выставки. Выводы здесь опираются на эти материалы, а не на имена из тренировочных примеров.</p>
+      <p class="body-s t2">Работайте с данными выставки. Контрольная практика каждой главы сохраняет результат вашего кода как улику. Следующие главы используют эти результаты.</p>
       <div class="investigation-actions">
         ${next ? (caseStatus(next) === CASE_STATE.ACTIVE ?
           `<button class="btn btn-primary" data-go="/case/${esc(next.id)}/${esc(stageRoute(caseState(next.id)))}">Продолжить практику</button>` :
           `<button class="btn btn-primary" data-case="${esc(next.id)}">Открыть следующую практику</button>`) : ''}
         <button class="btn btn-ghost btn-s" data-go="/hub">В оперативный центр</button>
       </div>
+      ${Object.values(S.cases || {}).some(c => !c.storyRevision && c.status === 'solved') ? '<p class="body-s t2">Решения и награды из прежней программы сохранены. Новые улики нужно получить на данных выставки. <a href="#/terminal/stats">Работы из прежней программы →</a></p>' : ''}
     </header>
     <ol class="investigation-chapters">
       ${progress.map(row => `<li class="card investigation-chapter ${row.done ? 'is-confirmed' : ''}">
         <div class="section-title">Глава ${row.number} · ${esc(moduleName(row.module))}</div>
         <h2 class="heading-s">${esc(row.title)}</h2>
         <div class="body-s t2">${row.done ? esc(row.clue) : row.unlocked ? esc(row.question) : 'Откроется после предыдущей главы.'}</div>
+        ${row.done && row.output !== undefined ? `<pre class="story-result" aria-label="Результат программы">${esc(storyOutcomeLabel(row.output))}</pre>` : ''}
+        ${row.done && row.module === 9 && row.output && typeof isChartPreview === 'function' && isChartPreview(row.output) ?
+          `<div class="story-chart">${renderChartSpec(row.output)}</div>` : ''}
         <span class="badge ${row.done ? 'badge-accent' : 'badge-neutral'}">${row.done ? 'Улика подтверждена' : row.unlocked ? `${row.solved}/${row.cases.length} практик` : 'Закрыто'}</span>
       </li>`).join('')}
     </ol>
@@ -176,7 +189,7 @@ function renderInvestigation(root) {
       feedback.focus();
       return;
     }
-    S.investigationReport = answers;
+    S.investigationComputedReport = answers;
     save();
     renderInvestigation(root);
     const title = root.querySelector('#investigation-final-title');

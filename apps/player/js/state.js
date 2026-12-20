@@ -6,10 +6,24 @@ const STORE_KEY = 'kodex-player-v1';
 function playableDrills() {
   return POLYGON.filter(d => !isRetiredDrill(d));
 }
+function legacyStoryCaseState(id) {
+  const before = S.legacyStoryDrafts?.[id] || S.cases[id];
+  return before && !before.storyRevision ? before : null;
+}
 function hasArchivedCase(c) {
-  const cs = c && S.cases[c.id];
-  return Boolean(cs && (cs.status === CASE_STATE.SOLVED ||
-    (isRetiredCase(c) && (cs.status === CASE_STATE.ACTIVE || typeof cs.code === 'string'))));
+  if (!c) return false;
+  const cs = c.storyRevision ? S.storyCases?.[c.id] : S.cases[c.id];
+  return Boolean(cs?.status === CASE_STATE.SOLVED ||
+    ((c.storyRevision || isRetiredCase(c)) && (() => {
+      const legacy = legacyStoryCaseState(c.id);
+      return legacy?.status === CASE_STATE.SOLVED || legacy?.status === CASE_STATE.ACTIVE || typeof legacy?.code === 'string';
+    })()));
+}
+function activeCaseBucket(c) {
+  return c?.storyRevision ? (S.storyCases ||= {}) : S.cases;
+}
+function allWorkingCases() {
+  return Object.values({ ...S.cases, ...(S.storyCases || {}) });
 }
 
 function defaultState() {
@@ -26,6 +40,7 @@ function defaultState() {
       streak: 0,
       brass: false,
     },
+    storyCases: {},          // новая тематическая кампания; старые решения не перезаписываются
     cases: {},              // id → { status, stage, studied[], code, attempts, hintsUsed[], cooldownUntil, solvedAt, claimed, tries }
     messages: [
       (() => {
@@ -100,15 +115,16 @@ function syncLmsProgress() {
 /* ---------- селекторы ---------- */
 
 function caseState(id) {
-  if (!S.cases[id]) {
-    S.cases[id] = {
+  const bucket = activeCaseBucket(caseById(id));
+  if (!bucket[id]) {
+    bucket[id] = {
       status: CASE_STATE.AVAILABLE, stage: 'briefing', studied: [], code: null,
       attempts: MAX_ATTEMPTS, hintsUsed: [], cooldownUntil: 0,
       solvedAt: null, claimed: false, tries: 0, versionOk: false, briefed: false,
       failStreak: 0, maxFailStreak: 0, hitCooldown: false,
     };
   }
-  return S.cases[id];
+  return bucket[id];
 }
 
 /* ---------- учебная траектория (Learning Architecture, docs/04) ----------
@@ -150,7 +166,7 @@ function casePrereq(c) {
 }
 
 function caseStatus(c) {
-  const cs = S.cases[c.id];
+  const cs = c.storyRevision ? S.storyCases?.[c.id] : S.cases[c.id];
   if (cs && cs.status === CASE_STATE.SOLVED) return CASE_STATE.SOLVED;
   if (isRetiredCase(c)) return CASE_STATE.LOCKED;
   if (cs && cs.status === CASE_STATE.ACTIVE) return CASE_STATE.ACTIVE;
@@ -228,8 +244,19 @@ function solveCase(id) {
   const c = caseById(id);
   const cs = caseState(id);
   const prevRank = agentRank().level;
+  const alreadyRewarded = Boolean(c.storyRevision && S.cases[id]?.status === CASE_STATE.SOLVED);
   cs.status = CASE_STATE.SOLVED;
   cs.solvedAt = new Date().toLocaleDateString('ru-RU');
+  if (c.storyRevision) {
+    if (!alreadyRewarded) {
+      if (S.cases[id] && !S.cases[id].storyRevision) (S.legacyStoryDrafts ||= {})[id] = S.cases[id];
+      S.cases[id] = { ...cs, storyRevision: c.storyRevision };
+    } else {
+      queueNextCall();
+      save();
+      return { promoted: false, rank: agentRank(), rewarded: false };
+    }
+  }
   const reward = calcCaseReward(c);
   S.agent.credits += reward.credits;
   S.agent.reputation += reward.reputation;
@@ -244,7 +271,7 @@ function solveCase(id) {
   // следующий вызов от куратора
   queueNextCall();
   save();
-  return { promoted, rank: agentRank() };
+  return { promoted, rank: agentRank(), rewarded: true };
 }
 
 function queueNextCall() {

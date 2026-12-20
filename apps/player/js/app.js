@@ -161,7 +161,7 @@ function currentRoute() {
   if (p[0] === 'terminal') return { name: 'terminal', tab: p[1] || 'dossier' };
   if (p[0] === 'polygon' && p[1]) return { name: 'drill', drillId: p[1], from: q.from };
   if (p[0] === 'polygon') return { name: 'polygon', from: q.from };
-  if (p[0] === 'archive' && p[1]) return { name: 'archive', caseId: p[1] };
+  if (p[0] === 'archive' && p[1]) return { name: 'archive', caseId: p[1], legacy: q.legacy === '1' };
   if (p[0] === 'case' && p[1]) return { name: 'case', caseId: p[1], stage: p[2] || 'briefing', q };
   return { name: 'hub' };
 }
@@ -206,7 +206,7 @@ function route() {
     case 'terminal': renderTerminal(screen, r.tab); break;
     case 'polygon': renderPolygon(screen, r.from); break;
     case 'drill': renderDrill(screen, r.drillId, r.from); break;
-    case 'archive': renderArchive(screen, r.caseId); break;
+    case 'archive': renderArchive(screen, r.caseId, undefined, r.legacy); break;
     case 'case': {
       const c = caseById(r.caseId);
       if (r.stage === 'briefing') renderBriefing(screen, c);

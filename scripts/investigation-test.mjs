@@ -37,12 +37,12 @@ test('early and out-of-order progress never reveals the culprit or final answers
   assert.deepEqual(calls, []);
   for (const c of cases.filter(c => c.module === 1)) ctx.S.cases[c.id] = { status: 'solved' };
   ctx.renderInvestigation(root);
-  assert.match(root.innerHTML, /три карточки перестали показываться/);
-  assert.match(root.innerHTML, /Пропали сами работы или только их карточки/);
+  assert.match(root.innerHTML, /карточек стало на три меньше/);
+  assert.match(root.innerHTML, /Какие три карточки нужно искать в архиве/);
   assert.doesNotMatch(root.innerHTML, /файлы всех трёх проектов на месте|Марина/);
 });
 
-test('all prior completions unlock the report without redoing cases or changing counters', () => {
+test('a completed sequence renders the report without changing counters', () => {
   const { ctx, calls, cases } = load();
   for (const c of cases) ctx.S.cases[c.id] = { status: 'solved', tries: 3, code: 'retained' };
   const before = JSON.stringify(ctx.S.cases);
@@ -52,7 +52,7 @@ test('all prior completions unlock the report without redoing cases or changing 
   assert.doesNotMatch(root.innerHTML, /Тайна раскрыта/);
   assert.equal(ctx.investigationReportValid({ who: 'tech', what: 'sheet', why: 'authors' }), false);
   assert.equal(ctx.investigationReportValid({ who: 'curator', what: 'sheet', why: 'authors' }), true);
-  ctx.S.investigationReport = { who: 'curator', what: 'sheet', why: 'authors' };
+  ctx.S.investigationComputedReport = { who: 'curator', what: 'sheet', why: 'authors' };
   ctx.renderInvestigation(root);
   assert.match(root.innerHTML, /Тайна раскрыта/);
   assert.doesNotMatch(root.innerHTML, /id="investigation-report"/);
