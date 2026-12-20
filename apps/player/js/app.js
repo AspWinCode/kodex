@@ -2,6 +2,8 @@
 'use strict';
 
 const APP = document.getElementById('app');
+const publicAccountUI = typeof publicProfile === 'undefined'
+  ? { allowed: () => false, bootstrap() {}, banner() {} } : publicProfile;
 
 /* ---------- SSO из learning-portal (docs/17-lms-integration.md) ----------
  * Страниц регистрации и входа нет. Сервер (`GET /api/auth/sso`) уже проверил
@@ -156,6 +158,7 @@ function currentRoute() {
   const p = path.split('/').filter(Boolean);
 
   if (p[0] === 'onboarding') return { name: 'onboarding' };
+  if (p[0] === 'account' && publicAccountUI.allowed()) return { name: 'account' };
   if (p[0] === 'investigation') return { name: 'investigation', prologue: p[1] === 'prologue', final: q.final === '1' };
   if (p[0] === 'registry') return { name: 'registry' };
   if (p[0] === 'terminal') return { name: 'terminal', tab: p[1] || 'dossier' };
@@ -174,7 +177,7 @@ function route() {
   const r = currentRoute();
 
   // охрана доступа: до онбординга — только вступление (вход выполняется через SSO)
-  if (!S.onboarded && r.name !== 'onboarding') { go('/onboarding'); return; }
+  if (!S.onboarded && r.name !== 'onboarding' && !(publicAccountUI.allowed() && ['investigation','account'].includes(r.name))) { go('/onboarding'); return; }
 
   if (r.name === 'onboarding') { unmountJarvisFab(); APP.innerHTML = ''; renderOnboarding(APP); return; }
 
@@ -201,9 +204,10 @@ function route() {
 
   const screen = renderShell(r);
   switch (r.name) {
-    case 'hub': renderHub(screen); break;
+    case 'hub': renderHub(screen); publicAccountUI.banner(); break;
+    case 'account': publicAccountUI.view(screen); break;
     case 'investigation':
-      if (r.prologue || !S.investigationStarted) renderInvestigationPrologue(screen);
+      if (r.prologue || !S.investigationStarted) { renderInvestigationPrologue(screen); publicAccountUI.banner(); }
       else {
         renderInvestigation(screen);
         if (r.final) {
@@ -257,7 +261,7 @@ window.addEventListener('online', () => {
  * досье выше) прежде чем маршрутизировать первый экран, иначе игрок иногда
  * увидел бы дело без свежей правки методиста либо хаб на пустом прогрессе
  * до того, как подгрузилось серверное досье из LMS. */
-Promise.all([window.__CONTENT_READY__, window.__LMS_READY__]).then(() => {
+Promise.all([window.__CONTENT_READY__, window.__LMS_READY__, publicAccountUI.bootstrap()]).then(() => {
   const target = S.onboarded ? '/hub' : '/onboarding';
   if (!location.hash) {
     // выставление хэша само поднимет hashchange → route(); второй явный вызов
