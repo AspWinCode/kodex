@@ -38,3 +38,9 @@
   .investigation-context, .investigation-entry, .investigation-intro, .investigation-final, .investigation-chapter { padding:12px; }
   .investigation-actions .btn { white-space:normal; }
 }
+
+.story-fixture { margin-top:10px; }
+.story-fixture summary, .investigation-context summary { cursor:pointer; padding:4px 0; }
+.story-result { max-width:100%; min-width:0; margin:5px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.story-chart { width:100%; min-width:0; }
+.story-chart svg { max-width:100%; height:auto; }

@@ -905,7 +905,7 @@ function beginPlayableCase(id, mode) {
   if (mode === 'fast') {
     // Не выдаём отметок «изучено» и не закрываем доступ к брифингу.
     go(`/case/${id}/bench`);
-  } else if (mode === 'story' && !(S.introSeen || []).includes(id)) {
+  } else if (mode === 'story' && !c.storyRevision && !(S.introSeen || []).includes(id)) {
     document.getElementById('overlay-root').innerHTML = '';
     const root = document.getElementById('app');
     root.innerHTML = '';
@@ -1100,10 +1100,14 @@ function renderCaseMap(root, c) {
   root.querySelector('#to-bench').onclick = () => go(`/case/${c.id}/bench`);
 }
 
-function openDocOverlay(c, matId, onClose) {
+function openDocOverlay(c, matId, onClose, archived = null) {
   const m = c.materials.find(x => x.id === matId);
-  const cs = caseState(c.id);
-  const body = m.body.map(b => {
+  if (!m) return;
+  const cs = archived || caseState(c.id);
+  const studied = cs.studied || [];
+  const content = c.storyRevision && matId === 'story-data'
+    ? [...m.body.filter(item => typeof item === 'string'), { code: storyFixtureText(c) }] : m.body;
+  const body = content.map(b => {
     if (typeof b === 'string') return `<p>${esc(b)}</p>`;
     if (b.image) return `<img src="${esc(b.image)}" alt="${esc(b.alt || '')}" style="max-width:100%;border-radius:8px;display:block;margin:8px 0">`;
     return `<div class="code-sample">${esc(b.code)}</div>`;
@@ -1121,8 +1125,8 @@ function openDocOverlay(c, matId, onClose) {
       <div class="doc-body">${body}</div>
       <div class="doc-actions">
         <button class="btn btn-ghost" data-x="back">${ICONS.back} К доске</button>
-        <button class="btn ${cs.studied.includes(m.id) ? 'btn-secondary' : 'btn-primary'}" data-x="done">
-          ${cs.studied.includes(m.id) ? 'Изучено ✓' : 'Отметить изученным'}</button>
+        ${archived ? '' : `<button class="btn ${studied.includes(m.id) ? 'btn-secondary' : 'btn-primary'}" data-x="done">
+          ${studied.includes(m.id) ? 'Изучено ✓' : 'Отметить изученным'}</button>`}
       </div>
     </div>
   </div>`);
@@ -1131,8 +1135,8 @@ function openDocOverlay(c, matId, onClose) {
     if (e.target === ov) return close();
     const x = e.target.closest('[data-x]');
     if (!x) return;
-    if (x.dataset.x === 'done' && !cs.studied.includes(m.id)) {
-      cs.studied.push(m.id); save();
+    if (!archived && x.dataset.x === 'done' && !studied.includes(m.id)) {
+      (cs.studied ||= []).push(m.id); save();
       sfx('info'); toast('info', 'Материал изучен', `«${m.title}» добавлен в вашу картину дела.`);
     }
     close();
@@ -1155,6 +1159,7 @@ function renderBench(root, c) {
         <div class="body-s" style="margin-top:8px">${c.fnName
           ? 'Проверка вызовет функцию и сверит значение из return.'
           : 'Проверка сравнивает вывод на экран. Если используете функцию, вызовите её и напечатайте результат через print().'}</div>
+        ${c.storyRevision ? `<details class="story-fixture"><summary>Входные данные выставки</summary><pre class="story-result">${esc(storyFixtureText(c))}</pre><p class="body-s t2">Контрольные проверки используют другие входные данные. Код должен работать не только для этого примера.</p></details>` : ''}
         ${c.example ? `<div class="mono-s t2" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere"><b>Пример:</b> ${esc(c.example)}</div>` : ''}
       </div>
       <button class="btn btn-secondary btn-s" id="side-toggle">Материалы дела</button>
@@ -1238,7 +1243,7 @@ function renderBench(root, c) {
     // Черновой прогон проверяет только первый тест каждой улики — быстрый
     // предпросмотр, не тратящий попытку (сама попытка списывается только
     // на «Отправить на проверку», см. #submit ниже).
-    const preview = c.evidence.map(ev => ({ id: ev.id, tests: [ev.tests[0]] }));
+    const preview = (c.storyRevision ? storyTestEvidence(c) : c.evidence).map(ev => ({ id: ev.id, tests: [ev.tests[0]] }));
     const response = await runOnServer(cs.code, c.fnName, preview);
     if (response.runnerError) {
       out.innerHTML = `<span class="dim">⏳ ${esc(response.runnerError)}</span>`;
@@ -1353,7 +1358,8 @@ function renderCheck(root, c, autorun) {
     // Исполнение решения — на сервере, в изолированном Python-раннере
     // (services/python-runner), а не в браузере: см. Technical Architecture,
     // Runner — самый критичный по безопасности компонент платформы.
-    const response = await runOnServer(cs.code || '', c.fnName, c.evidence);
+    const evidence = c.storyRevision ? storyTestEvidence(c) : c.evidence;
+    const response = await runOnServer(cs.code || '', c.fnName, evidence);
 
     if (response.runnerError || response.compileError) {
       // решение не запустилось (сбой сервера или ошибка в коде) — попытку возвращаем
@@ -1398,6 +1404,15 @@ function renderCheck(root, c, autorun) {
       save();
 
       if (!failed.length) {
+        const captured = c.storyCheckpoint ? storyCheckpointValue(c, response, evidence) : undefined;
+        if (c.storyCheckpoint && captured === undefined) {
+          cs.confirmed = []; cs.attempts = Math.min(MAX_ATTEMPTS, cs.attempts + 1); save();
+          root.querySelector('#check-detail').textContent = 'Проверка не вернула улику. Запустите её ещё раз; попытка не списана.';
+          actions.innerHTML = '<button class="btn btn-primary" id="retry-story-proof">Повторить проверку</button>';
+          actions.querySelector('#retry-story-proof').onclick = () => runCheck();
+          return;
+        }
+        if (c.storyCheckpoint) cs.storyProof = { revision: c.storyRevision, value: captured };
         // успешная отправка не стоит попытки — списание при запуске откатываем
         // (cs.tries остаётся: это счётчик точности, число отправок на проверку)
         cs.attempts = Math.min(MAX_ATTEMPTS, cs.attempts + 1); save();
@@ -1409,7 +1424,9 @@ function renderCheck(root, c, autorun) {
         } else if (c.visual === 'chart') {
           root.querySelector('#check-detail').innerHTML = `<div class="check-detail">${renderChartSpec(response.lastResult)}</div>`;
         }
-        actions.innerHTML = `<button class="btn btn-primary btn-l btn-pulse" data-go="/case/${c.id}/report">Перейти к отчёту</button>`;
+        if (c.storyCheckpoint) root.querySelector('#check-detail').insertAdjacentHTML('beforeend',
+          `<div class="check-detail"><strong>Улика из вашего кода</strong><pre class="story-result">${esc(storyOutcomeLabel(captured))}</pre></div>`);
+        actions.innerHTML = `<button class="btn btn-primary btn-l btn-pulse" data-go="/case/${c.id}/report">${c.storyRevision ? 'Завершить практику' : 'Перейти к отчёту'}</button>`;
         bindCommon(actions);
         // maxFailStreak сохраняет пик до сброса — иначе к моменту solveCase()
         // (после перехода в отчёт) failStreak уже обнулён и «Не сдаюсь» не сработает.
@@ -1454,7 +1471,7 @@ function renderCheck(root, c, autorun) {
 function renderReport(root, c) {
   const cs = caseState(c.id);
   const confirmed = (cs.confirmed || []).length === c.evidence.length;
-  if (!confirmed && cs.status !== 'solved') { go(`/case/${c.id}/check`); return; }
+  if ((!confirmed || (c.storyCheckpoint && cs.storyProof?.revision !== c.storyRevision)) && cs.status !== 'solved') { go(`/case/${c.id}/check`); return; }
   cs.stage = 'report'; save();
 
   const ov = el(`<div class="report-overlay"><div class="report-inner" id="rep-inner"></div></div>`);
@@ -1508,8 +1525,8 @@ function renderReport(root, c) {
 
   function stepRewards() {
     const already = cs.status === 'solved';
-    let promoted = false, rankAfter = agentRank();
-    if (!already) { sfx('win'); const r = solveCase(c.id); promoted = r.promoted; rankAfter = r.rank; }
+    let promoted = false, rankAfter = agentRank(), rewarded = !c.storyRevision || !already;
+    if (!already) { sfx('win'); const r = solveCase(c.id); promoted = r.promoted; rankAfter = r.rank; rewarded = r.rewarded; }
     const next = nextPlayableCase();
     const unfinished = next || activeCases()[0];
     const chapter = investigationProgress().find(row => row.module === c.module);
@@ -1519,18 +1536,19 @@ function renderReport(root, c) {
       <div class="mono-s t3">ПРИКАЗ ПО АГЕНТСТВУ // ${esc(c.num)}</div>
       <div class="display-l">${unfinished ? (already ? 'Итог дела' : 'Награды агента') : 'Кампания завершена'}</div>
       ${unfinished ? '' : '<p class="t2">Все дела учебной программы раскрыты. Можно вернуться к пройденным делам или потренироваться на Полигоне.</p>'}
-      ${chapterEnd ? `<div class="card investigation-context"><div><div class="section-title">Глава ${chapter.number} закрыта · новая улика</div><p class="body-s t2">${esc(chapter.clue)}</p></div><button class="btn btn-secondary btn-s" data-go="/investigation">${unfinished ? "Открыть доску" : "Собрать финальный отчёт"}</button></div>` : ""}
+      ${chapterEnd ? `<div class="card investigation-context"><div><div class="section-title">Глава ${chapter.number} закрыта · новая улика</div><p class="body-s t2">${esc(chapter.clue)}</p>${chapter.output === undefined ? "" : `<pre class="story-result">${esc(storyOutcomeLabel(chapter.output))}</pre>`}</div><button class="btn btn-secondary btn-s" data-go="/investigation">${unfinished ? "Открыть доску" : "Собрать финальный отчёт"}</button></div>` : ""}
       <div style="display:flex;flex-direction:column;gap:12px">
         <div class="card reward-card" style="animation-delay:.1s"><span style="font-size:24px">🪙</span>
           <div><div class="heading-s">Кредиты</div><div class="body-s t3">за раскрытие дела</div></div>
-          <span class="reward-num">+${c.rewardCredits}</span></div>
+          <span class="reward-num">${rewarded ? "+" + c.rewardCredits : "—"}</span></div>
         <div class="card reward-card" style="animation-delay:.3s"><span style="font-size:24px">📈</span>
           <div><div class="heading-s">Репутация</div><div class="body-s t3">зачтено в личное дело</div></div>
-          <span class="reward-num">+${c.rewardRep}</span></div>
+          <span class="reward-num">${rewarded ? "+" + c.rewardRep : "—"}</span></div>
         <div class="card reward-card" style="animation-delay:.5s"><span style="font-size:24px">⏱️</span>
           <div><div class="heading-s">Точность</div><div class="body-s t3">отправок на проверку</div></div>
           <span class="reward-num">${cs.tries}</span></div>
       </div>
+      ${!rewarded ? '<p class="body-s t2">Награды уже учтены за прежнее решение. Результат новой практики сохранён.</p>' : ''}
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         ${next ? '<button class="btn btn-primary btn-l" id="next-case">Следующее дело</button>'
           : unfinished ? `<button class="btn btn-primary btn-l" data-go="/case/${unfinished.id}/${stageRoute(caseState(unfinished.id))}">Продолжить дело</button>` : ''}
@@ -1556,7 +1574,7 @@ function renderReport(root, c) {
     }
   }
 
-  stepVersion();
+  if (c.storyRevision) stepRewards(); else stepVersion();
 }
 
 /* ================= S9–S12. Личный терминал ================= */
@@ -1638,8 +1656,8 @@ function renderTerminal(root, tab) {
     }).join('')}
     </div>`;
   } else {
-    const totalTries = Object.values(S.cases).reduce((a, cs) => a + (cs.tries || 0), 0);
-    const retiredCases = CASES.filter(c => isRetiredCase(c) && hasArchivedCase(c));
+    const totalTries = allWorkingCases().reduce((a, cs) => a + (cs.tries || 0), 0);
+    const retiredCases = CASES.filter(c => (isRetiredCase(c) || c.storyRevision) && legacyStoryCaseState(c.id) && hasArchivedCase(c));
     const retiredDrills = POLYGON.filter(d => isRetiredDrill(d) && S.polygon[d.id]);
     body = `
     <div class="stats-row">
@@ -1650,7 +1668,7 @@ function renderTerminal(root, tab) {
     </div>
     ${retiredCases.length || retiredDrills.length ? `<details class="card" style="margin-bottom:16px"><summary class="heading-s">Работы из прежней программы</summary>
       <div class="modal-actions">
-        ${retiredCases.map(c => `<button class="btn btn-ghost btn-s" data-go="/archive/${c.id}">${esc(c.num)} · ${esc(c.title)}</button>`).join('')}
+        ${retiredCases.map(c => `<button class="btn btn-ghost btn-s" data-go="/archive/${c.id}?legacy=1">${esc(c.num)} · ${esc(c.storyRevision ? (STORY_LEGACY_CONTENT.get(c.id)?.title || c.title) : c.title)}</button>`).join('')}
         ${retiredDrills.map(d => `<button class="btn btn-ghost btn-s" data-go="/polygon/${d.id}">${esc(d.name)}</button>`).join('')}
       </div></details>` : ''}
     <div class="section-title" style="margin-bottom:10px">Журнал операций</div>
@@ -1689,7 +1707,7 @@ function buyItem(id, rerender) {
       const act = activeCases()[0];
       if (act) { const cs = caseState(act.id); cs.attempts = Math.min(MAX_ATTEMPTS, cs.attempts + 2); cs.cooldownUntil = 0; }
     } else if (item.id === 'cool-cut') {
-      Object.values(S.cases).forEach(cs => { cs.cooldownUntil = 0; if (cs.attempts <= 0) cs.attempts = 2; });
+      allWorkingCases().forEach(cs => { cs.cooldownUntil = 0; if (cs.attempts <= 0) cs.attempts = 2; });
     } else S.inventory[item.id] = true;
     if (item.type === 'consumable' && item.id !== 'hint-pack') S.inventory[item.id] = (S.inventory[item.id] || 0) + 1;
     logEvent(`Снабжение: «${item.name}» (−${item.price} кр)`);
@@ -1780,7 +1798,7 @@ function renderDrill(root, id, fromCase) {
       if (!ps.done) {
         ps.done = true;
         // учение снимает часть кулдауна
-        Object.values(S.cases).forEach(cs => { if (cs.cooldownUntil > Date.now()) cs.cooldownUntil -= 30000; });
+        allWorkingCases().forEach(cs => { if (cs.cooldownUntil > Date.now()) cs.cooldownUntil -= 30000; });
         checkPolygonScoutAchievement();
         save();
         toast('success', 'Навык отработан', fromCase ? 'Кулдаун верстака сокращён. Возвращайтесь к делу.' : 'Учение зачтено.');
@@ -1797,10 +1815,14 @@ function renderDrill(root, id, fromCase) {
 }
 
 /* ================= Архив — личное дело ================= */
-function renderArchive(root, id, tab) {
-  const c = caseById(id);
-  if (!hasArchivedCase(c)) { go('/registry'); return; }
-  const cs = S.cases[id];
+function renderArchive(root, id, tab, legacy = false) {
+  const current = caseById(id);
+  if (!hasArchivedCase(current)) { go('/registry'); return; }
+  const historical = legacyStoryCaseState(id);
+  const old = current.storyRevision && historical && (legacy || S.storyCases?.[id]?.status !== 'solved');
+  const c = old ? STORY_LEGACY_CONTENT.get(id) || current : current;
+  const cs = old ? historical : (current.storyRevision ? S.storyCases?.[id] : S.cases[id]);
+  if (!cs) { go('/registry'); return; }
   const draft = cs.status !== CASE_STATE.SOLVED;
   if (draft) tab = 'solution';
   tab = tab || 'materials';
@@ -1844,8 +1866,8 @@ function renderArchive(root, id, tab) {
     ${tabs.filter(([k]) => !draft || k === 'solution').map(([k, l]) => `<button class="terminal-tab ${tab === k ? 'is-active' : ''}" data-tab="${k}">${l}</button>`).join('')}
   </div>
   ${body}`;
-  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderArchive(root, id, b.dataset.tab));
-  root.querySelectorAll('[data-doc]').forEach(n => n.onclick = () => openDocOverlay(c, n.dataset.doc));
+  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderArchive(root, id, b.dataset.tab, legacy));
+  root.querySelectorAll('[data-doc]').forEach(n => n.onclick = () => openDocOverlay(c, n.dataset.doc, undefined, cs));
   bindCommon(root);
 }
 

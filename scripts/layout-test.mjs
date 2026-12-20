@@ -133,18 +133,22 @@ test('investigation board withholds clues and saves the proven verdict', async (
   const scope = vm.createContext({});
   vm.runInContext(casesSource, scope);
   const ids = Array.from(vm.runInContext('CASES.filter(c => c.playable && !isRetiredCase(c)).map(c => c.id)', scope));
+  vm.runInContext(await readFile(new URL('../apps/player/js/investigation-content.js', import.meta.url), 'utf8'), scope);
+  const proofValues = JSON.parse(vm.runInContext('JSON.stringify(Object.fromEntries(Object.entries(INVESTIGATION_TASKS).filter(([, t]) => t.checkpoint).map(([id,t]) => [id, t.tests[0].expect])))', scope));
   for (const [width, allSolved] of [[320, false], [1366, true]]) {
     const page = await browser.newPage({ viewport: { width, height: 850 }, reducedMotion: 'reduce' });
     try {
-      await page.addInitScript(({ allSolved, ids }) => {
+      await page.addInitScript(({ allSolved, ids, proofValues }) => {
         if (localStorage.getItem('kodex-player-v1')) return;
-        const cases = Object.fromEntries((allSolved ? ids : [ids[0]]).map(id => [id, {
+        const storyCases = Object.fromEntries((allSolved ? ids : [ids[0]]).map(id => [id, {
           status: 'solved', stage: 'report', studied: [], code: 'print("Пример")', solvedAt: '2026-01-01', tries: 1,
+          ...(Object.hasOwn(proofValues,id) ? { storyProof: { revision:'exhibition-2', value:proofValues[id] } } : {}),
         }]));
         localStorage.setItem('kodex-player-v1', JSON.stringify({
-          loggedIn: true, onboarded: true, tourDone: true, cases,
+          loggedIn: true, onboarded: true, tourDone: true, storyCases,
+          cases:{ [ids[0]]:{status:'solved', code:'print("Старое решение")', studied:[], solves:1} },
         }));
-      }, { allSolved, ids });
+      }, { allSolved, ids, proofValues });
       await page.goto(origin + '/apps/player/#/hub', { waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Доска расследования' }).click();
       await page.locator('.investigation-board').getByRole('heading', { name: 'Дело о пропавшем финале', level: 1 }).waitFor();
@@ -158,6 +162,8 @@ test('investigation board withholds clues and saves the proven verdict', async (
         await page.getByRole('button', { name: 'Сразу к заданию' }).click();
         await page.getByRole('button', { name: 'Черновой прогон' }).waitFor();
         assert.match(await page.locator('.investigation-context').innerText(), /Глава 1 · Практика 2\/18/i);
+        await page.locator('.story-fixture summary').click();
+        await page.getByText('hall = "Роботы"', { exact: false }).waitFor();
       } else {
         const submit = page.getByRole('button', { name: 'Проверить версию' });
         await page.getByRole('radio', { name: 'Павел, техник' }).check();
@@ -173,4 +179,48 @@ test('investigation board withholds clues and saves the proven verdict', async (
       }
     } finally { await page.close(); }
   }
+});
+
+test('a passed checkpoint feeds the board, but an archived completion does not', async () => {
+  const page = await browser.newPage({ viewport: { width: 768, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    await page.addInitScript(() => {
+      if (localStorage.getItem('kodex-player-v1')) return;
+      const ids = ['case-a01', 'case-a02', 'case-a03', ...Array.from({ length: 14 }, (_, i) =>
+        'case-b' + String(i + 1).padStart(2, '0'))];
+      const storyCases = Object.fromEntries(ids.map(id => [id, { status: 'solved', stage: 'report' }]));
+      storyCases['case-b15'] = { status: 'active', stage: 'bench', attempts: 8, tries: 0, code: '# проверка интерфейса',
+        studied: [], hintsUsed: [], cooldownUntil: 0 };
+      localStorage.setItem('kodex-player-v1', JSON.stringify({
+        loggedIn:true, onboarded:true, tourDone:true, storyCases,
+        cases:{ 'case-b15': { status:'solved', stage:'report', code:'# архивное решение', solvedAt:'2026-01-01', tries:2 } },
+      }));
+    });
+    let requests = 0;
+    await page.route('**/api/run', async route => {
+      requests++;
+      const { fnName, evidence } = route.request().postDataJSON();
+      assert.equal(fnName, '');
+      const canonical = evidence.at(-1);
+      assert.equal(canonical.id, 'story-catalogue');
+      assert.deepEqual(canonical.tests[0].vars, { before_count:6, after_count:3 });
+      await route.fulfill({ json:{ compileError:null, lastResult:null,
+        results:evidence.map(e => ({ evidenceId:e.id, pass:true })) } });
+    });
+    await page.goto(origin + '/apps/player/#/investigation', { waitUntil: 'domcontentloaded' });
+    await page.getByText('Архив выставки · 0 из 8 улик').waitFor();
+    await page.getByRole('button', { name:'Продолжить практику' }).click();
+    await page.getByRole('button', { name:'Отправить на проверку' }).click();
+    await page.getByText('Улика из вашего кода', { exact:true }).waitFor();
+    await page.getByRole('button', { name:'Завершить практику' }).click();
+    await page.getByRole('button', { name:'Открыть доску' }).click();
+    await page.getByText('Архив выставки · 1 из 8 улик').waitFor();
+    await page.getByText('Разница: 3', { exact:false }).waitFor();
+    await page.reload();
+    await page.getByText('Архив выставки · 1 из 8 улик').waitFor();
+    assert.equal(requests, 1);
+    const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('kodex-player-v1')));
+    assert.equal(persisted.cases['case-b15'].code, '# архивное решение');
+    assert.equal(persisted.agent.credits, 20);
+  } finally { await page.close(); }
 });
