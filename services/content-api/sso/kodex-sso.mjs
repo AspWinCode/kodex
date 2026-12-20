@@ -66,7 +66,12 @@ export function verifySsoToken(token, secret) {
   if (typeof payload.exp !== 'number' || payload.exp < now) throw new Error('токен просрочен');
   if (payload.iss !== EXPECTED_ISS) throw new Error('токен выпущен не тем издателем');
   if (payload.aud !== EXPECTED_AUD) throw new Error('токен предназначен не для этой платформы');
-  if (!payload.external_ref) throw new Error('в токене нет external_ref');
+  if (typeof payload.external_ref !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(payload.external_ref)) {
+    throw new Error('некорректный external_ref');
+  }
+  if (typeof payload.jti !== 'string' || !payload.jti || payload.jti.length > 256) {
+    throw new Error('в токене нет корректного jti');
+  }
 
   cleanupUsedJti();
   if (payload.jti) {

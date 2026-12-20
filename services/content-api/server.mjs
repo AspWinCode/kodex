@@ -28,9 +28,10 @@ import vm from 'node:vm';
 import { generateDraftCase, currentProviderName } from './ai/gateway.mjs';
 import { runPython, runnerModeDescription } from './runner/python-runner.mjs';
 import { verifySsoToken } from './sso/kodex-sso.mjs';
+import { createStudentSession, studentOwnsProgress, studioAuthorized } from './sso/sessions.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const DATA_DIR = fileURLToPath(new URL('./data', import.meta.url));
+const DATA_DIR = process.env.KODEX_DATA_DIR || fileURLToPath(new URL('./data', import.meta.url));
 const CONTENT_FILE = path.join(DATA_DIR, 'studio-content.json');
 const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const LMS_PROGRESS_FILE = path.join(DATA_DIR, 'lms-progress.json');
@@ -383,6 +384,13 @@ function sendJson(res, code, obj) {
 }
 
 async function handleApi(req, res, pathname, query) {
+  const studioRoute = pathname.startsWith('/api/content/') ||
+    (pathname === '/api/content' && query.get('all') === '1') ||
+    pathname === '/api/generate-draft' || pathname === '/api/analytics';
+  if (studioRoute && !studioAuthorized(req)) {
+    sendJson(res, 401, { error: 'Требуется ключ Studio' });
+    return true;
+  }
   if (pathname === '/api/health') { sendJson(res, 200, { ok: true, aiProvider: currentProviderName(), pythonRunner: runnerModeDescription() }); return true; }
 
   // GET /api/auth/sso?token=... — вход из learning-portal (docs/17-lms-integration.md).
@@ -398,6 +406,7 @@ async function handleApi(req, res, pathname, query) {
       sendJson(res, 401, { error: e.message });
       return true;
     }
+    createStudentSession(res, payload.external_ref);
     const ref = encodeURIComponent(payload.external_ref);
     const name = encodeURIComponent(payload.full_name || '');
     res.writeHead(302, { Location: `/apps/player/index.html#sso_ref=${ref}&sso_name=${name}` });
@@ -435,7 +444,7 @@ async function handleApi(req, res, pathname, query) {
   // через LMS SSO (не по localStorage браузера — переживает смену устройства).
   if (pathname.startsWith('/api/lms-progress/')) {
     const externalRef = decodeURIComponent(pathname.slice('/api/lms-progress/'.length));
-    if (!externalRef) { sendJson(res, 400, { error: 'не указан external_ref' }); return true; }
+    if (!studentOwnsProgress(req, externalRef)) { sendJson(res, 401, { error: 'Требуется вход через LMS' }); return true; }
 
     if (req.method === 'GET') {
       const store = await readLmsProgressStore();
@@ -743,8 +752,15 @@ const BLOCKED = /(^|\/)\.(git|github|claude|gitignore)(\/|$)/;
 async function serveStatic(req, res, pathname) {
   if (BLOCKED.test(pathname)) { sendJson(res, 404, { error: 'not found' }); return; }
 
-  let filePath = path.normalize(path.join(ROOT, decodeURIComponent(pathname)));
-  if (!filePath.startsWith(ROOT)) { sendJson(res, 403, { error: 'forbidden' }); return; }
+  const relative = decodeURIComponent(pathname).replace(/^\/+/, '');
+  if (relative.split(/[\\/]/).some(part => part.startsWith('.')) ||
+      !(relative === '' || relative === 'index.html' || /^(apps\/(player|studio)\/|packages\/game-data\/)/.test(relative))) {
+    sendJson(res, 404, { error: 'not found' }); return;
+  }
+  let filePath = path.resolve(ROOT, relative);
+  if (filePath !== path.resolve(ROOT) && !filePath.startsWith(path.resolve(ROOT) + path.sep)) {
+    sendJson(res, 403, { error: 'forbidden' }); return;
+  }
 
   try {
     let st = await stat(filePath);

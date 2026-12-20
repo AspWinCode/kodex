@@ -18,5 +18,5 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Run quality gate (syntax + data invariants)
-        run: node scripts/check.mjs
+      - name: Run quality and security checks
+        run: npm run check

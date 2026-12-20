@@ -26,7 +26,6 @@ window.__LMS_READY__ = (function lmsBootstrap() {
   S.lmsExternalRef = ref;
   if (name && !S.agent.callsign) S.agent.callsign = name.toUpperCase();
   S.loggedIn = true;
-  save();
 
   return fetchLmsProgress(ref).then(remote => {
     if (remote) Object.assign(S, remote, { lmsExternalRef: ref }); // серверное досье — источник истины при входе через LMS
